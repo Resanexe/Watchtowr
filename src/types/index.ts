@@ -93,6 +93,8 @@ export interface UserFeedback {
   category: MediaCategory;
   type: FeedbackType;
   reasonGenres: string[];
+  title?: string;
+  posterUrl?: string;
   createdAt: string;
 }
 

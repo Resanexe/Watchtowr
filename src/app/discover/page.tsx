@@ -561,7 +561,7 @@ function DiscoverContent() {
                       key={item.id}
                       item={item}
                       variant="vertical"
-                      onFeedback={(id, type, genres) => addFeedbackSignal(id, item.category, type, genres)}
+                      onFeedback={(id, type, genres, title, posterUrl) => addFeedbackSignal(id, item.category, type, genres, title, posterUrl)}
                     />
                   ))}
                 </div>

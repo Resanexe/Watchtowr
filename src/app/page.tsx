@@ -112,10 +112,10 @@ export default function HomePage() {
     return diversified;
   }, [activeCategory, feeds, preferences, myList, reviews, feedback]);
 
-  const handleFeedback = (mediaId: string, type: FeedbackType, genres: string[]) => {
+  const handleFeedback = (mediaId: string, type: FeedbackType, genres: string[], title: string, posterUrl: string) => {
     const item = [...feed.picksForYou, ...feed.trendingNow, ...feed.topRated, ...feed.recentlyAdded]
       .find(candidate => candidate.id === mediaId);
-    if (item) addFeedbackSignal(mediaId, item.category, type, genres);
+    if (item) addFeedbackSignal(mediaId, item.category, type, genres, title, posterUrl);
   };
 
   // Hero Backdrop depending on active category

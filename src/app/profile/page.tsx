@@ -1,6 +1,6 @@
 'use client';
 
-import React, { FormEvent, useEffect, useMemo, useState } from 'react';
+import React, { FormEvent, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   Activity,
@@ -8,6 +8,7 @@ import {
   Bookmark,
   Camera,
   Check,
+  ChevronDown,
   ChevronRight,
   Clapperboard,
   Gamepad2,
@@ -122,15 +123,7 @@ export default function ProfilePage() {
   const [avatarColor, setAvatarColor] = useState(session.avatarColor);
   const [avatarDataUrl, setAvatarDataUrl] = useState<string | undefined>(session.avatarDataUrl);
 
-  useEffect(() => {
-    setDisplayName(session.displayName);
-    setUsername(session.username);
-    setBio(session.bio);
-    setAvatarColor(session.avatarColor);
-    setAvatarDataUrl(session.avatarDataUrl);
-  }, [session]);
-
-  const sortedReviews = useMemo(
+  const sortedRatingsAndReviews = useMemo(
     () => [...reviews].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
     [reviews],
   );
@@ -244,7 +237,19 @@ export default function ProfilePage() {
             </div>
             <button
               type="button"
-              onClick={() => setIsEditing(value => !value)}
+              onClick={() => {
+                if (isEditing) {
+                  setIsEditing(false);
+                  return;
+                }
+                setDisplayName(session.displayName);
+                setUsername(session.username);
+                setBio(session.bio);
+                setAvatarColor(session.avatarColor);
+                setAvatarDataUrl(session.avatarDataUrl);
+                setSaveError('');
+                setIsEditing(true);
+              }}
               className="inline-flex items-center justify-center gap-2 self-start rounded-xl border border-zinc-700 bg-zinc-900/70 px-4 py-2.5 text-xs font-semibold text-zinc-200 transition hover:border-zinc-500 hover:text-white lg:self-auto"
             >
               {isEditing ? <X className="h-4 w-4" /> : <Pencil className="h-4 w-4" />}
@@ -310,7 +315,7 @@ export default function ProfilePage() {
             { label: 'Saved titles', value: counts.saved, icon: Bookmark, accent: 'text-rose-300 bg-rose-500/10' },
             { label: 'Completed', value: counts.completed, icon: Check, accent: 'text-emerald-300 bg-emerald-500/10' },
             { label: 'In progress', value: counts.inProgress, icon: Activity, accent: 'text-sky-300 bg-sky-500/10' },
-            { label: 'Reviews', value: counts.reviews, icon: Star, accent: 'text-amber-300 bg-amber-500/10' },
+            { label: 'Ratings & reviews', value: counts.reviews, icon: Star, accent: 'text-amber-300 bg-amber-500/10' },
           ].map(stat => (
             <div key={stat.label} className="rounded-2xl border border-zinc-800 bg-[#11141c] p-4 sm:p-5">
               <div className={`mb-4 flex h-9 w-9 items-center justify-center rounded-xl ${stat.accent}`}><stat.icon className="h-4 w-4" /></div>
@@ -409,16 +414,22 @@ export default function ProfilePage() {
           </section>
 
           <section className="rounded-2xl border border-zinc-800 bg-[#11141c] p-5 sm:p-6">
-            <div className="mb-5 flex items-center justify-between">
-              <div>
-                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-zinc-500">Your notes</p>
-                <h2 className="mt-1 text-lg font-bold text-white">Recent reviews</h2>
-              </div>
-              <span className="text-xs text-zinc-500">{reviews.length} total</span>
-            </div>
-            {sortedReviews.length ? (
-              <div className="space-y-3">
-                {sortedReviews.slice(0, 3).map(review => (
+            <details className="group">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-zinc-500">Your activity</p>
+                  <h2 className="mt-1 text-lg font-bold text-white">Ratings & Reviews</h2>
+                  <p className="mt-1 text-xs text-zinc-500">Open to see every title you rated or reviewed.</p>
+                </div>
+                <span className="flex shrink-0 items-center gap-2 rounded-full border border-zinc-700 bg-[#0c0f15] px-3 py-1.5 text-xs font-semibold text-zinc-300">
+                  {reviews.length}
+                  <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" />
+                </span>
+              </summary>
+              <div className="mt-5 border-t border-zinc-800 pt-4">
+                {sortedRatingsAndReviews.length ? (
+                  <div className="max-h-[32rem] space-y-3 overflow-y-auto pr-1">
+                    {sortedRatingsAndReviews.map(review => (
                   <Link key={review.id} href={titleLink(review)} className="block rounded-xl border border-zinc-800 bg-[#0c0f15] p-4 transition hover:border-zinc-600">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
@@ -427,17 +438,21 @@ export default function ProfilePage() {
                       </div>
                       <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-amber-200"><Star className="h-3.5 w-3.5 fill-amber-300 text-amber-300" /> {review.rating.toFixed(1)}</span>
                     </div>
-                    {review.reviewText && <p className="mt-3 line-clamp-2 text-xs leading-relaxed text-zinc-400">{review.reviewText}</p>}
+                    {review.reviewText?.trim()
+                      ? <p className="mt-3 text-xs leading-relaxed text-zinc-400">{review.reviewText}</p>
+                      : <p className="mt-3 text-[10px] font-medium uppercase tracking-wider text-zinc-500">Quick rating</p>}
                   </Link>
                 ))}
               </div>
             ) : (
               <div className="rounded-xl border border-dashed border-zinc-800 px-4 py-8 text-center">
-                <p className="text-sm font-medium text-zinc-300">Your reviews will show up here</p>
-                <p className="mt-1 text-xs text-zinc-500">Rate a title and leave a note to start building your review history.</p>
-                <Link href="/discover" className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-rose-300 hover:text-rose-200">Find something to review <ArrowRight className="h-3.5 w-3.5" /></Link>
+                <p className="text-sm font-medium text-zinc-300">No ratings or reviews yet</p>
+                <p className="mt-1 text-xs text-zinc-500">Rate or review a title and it will appear here.</p>
+                <Link href="/discover" className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-rose-300 hover:text-rose-200">Find something to rate <ArrowRight className="h-3.5 w-3.5" /></Link>
               </div>
             )}
+              </div>
+            </details>
           </section>
         </div>
 

@@ -233,6 +233,43 @@ export function saveStoredReview(
   return reviews;
 }
 
+export function saveStoredRating(
+  mediaId: string,
+  category: MediaCategory,
+  title: string,
+  rating: number,
+  genres: string[] = [],
+): UserReview[] {
+  if (!isClient) return [];
+  const reviews = getStoredReviews();
+  const now = new Date().toISOString();
+  const existingIdx = reviews.findIndex(review => review.mediaId === mediaId);
+
+  if (existingIdx >= 0) {
+    reviews[existingIdx] = {
+      ...reviews[existingIdx],
+      rating,
+      genres: genres.length ? genres : reviews[existingIdx].genres,
+      updatedAt: now,
+    };
+  } else {
+    reviews.unshift({
+      id: `rev-${Date.now()}`,
+      mediaId,
+      category,
+      title,
+      rating,
+      genres,
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+
+  localStorage.setItem(REVIEWS_KEY, JSON.stringify(reviews));
+  notifyStorageChange(REVIEWS_KEY);
+  return reviews;
+}
+
 export function deleteStoredReview(mediaId: string): UserReview[] {
   if (!isClient) return [];
   const reviews = getStoredReviews().filter(r => r.mediaId !== mediaId);
@@ -255,15 +292,21 @@ export function addFeedbackSignal(
   mediaId: string,
   category: MediaCategory,
   type: FeedbackType,
-  reasonGenres: string[]
+  reasonGenres: string[],
+  title?: string,
+  posterUrl?: string,
 ): UserFeedback[] {
   if (!isClient) return [];
-  const feedback = getStoredFeedback();
+  const feedback = getStoredFeedback().filter(signal =>
+    signal.mediaId !== mediaId || signal.type !== type
+  );
   feedback.push({
     mediaId,
     category,
     type,
     reasonGenres,
+    title,
+    posterUrl,
     createdAt: new Date().toISOString(),
   });
   localStorage.setItem(FEEDBACK_KEY, JSON.stringify(feedback));

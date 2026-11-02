@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, use } from 'react';
+import React, { useState, useEffect, use, useRef } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import {
@@ -9,6 +9,8 @@ import {
   Shield,
   Bookmark,
   BookmarkCheck,
+  Check,
+  ChevronDown,
   ArrowLeft,
   X,
   Loader2,
@@ -17,12 +19,13 @@ import { Navbar } from '@/components/Navbar';
 import { Footer } from '@/components/Footer';
 import { WatchtowrCard } from '@/components/WatchtowrCard';
 import { fetchLiveDetails, fetchLiveCategoryFeed } from '@/lib/api-service';
-import { MediaItem } from '@/types';
+import { MediaCategory, MediaItem, MyListStatus } from '@/types';
 import { DetailedReview } from '@/lib/mock-data';
 import {
   getStoredMyList,
   updateMyListItem,
   getStoredReviews,
+  saveStoredRating,
   saveStoredReview,
 } from '@/lib/storage';
 import { useHydrated } from '@/lib/use-hydrated';
@@ -48,6 +51,27 @@ const DEFAULT_REVIEWS: DetailedReview[] = [
   },
 ];
 
+const MY_LIST_STATUSES: MyListStatus[] = ['want_to_try', 'in_progress', 'completed', 'dropped'];
+const MY_LIST_STATUS_COLORS: Record<MyListStatus, { row: string; dot: string; check: string }> = {
+  want_to_try: { row: 'text-sky-200 hover:bg-sky-500/15', dot: 'bg-sky-400', check: 'text-sky-300' },
+  in_progress: { row: 'text-violet-200 hover:bg-violet-500/15', dot: 'bg-violet-400', check: 'text-violet-300' },
+  completed: { row: 'text-emerald-200 hover:bg-emerald-500/15', dot: 'bg-emerald-400', check: 'text-emerald-300' },
+  dropped: { row: 'text-rose-200 hover:bg-rose-500/15', dot: 'bg-rose-400', check: 'text-rose-300' },
+};
+const MY_LIST_BUTTON_COLORS: Record<MyListStatus, string> = {
+  want_to_try: 'bg-sky-700 hover:bg-sky-600 shadow-sky-950/60',
+  in_progress: 'bg-violet-700 hover:bg-violet-600 shadow-violet-950/60',
+  completed: 'bg-emerald-700 hover:bg-emerald-600 shadow-emerald-950/60',
+  dropped: 'bg-rose-800 hover:bg-rose-700 shadow-rose-950/60',
+};
+
+function myListStatusLabel(status: MyListStatus, category: MediaCategory): string {
+  if (status === 'want_to_try') return category === 'game' ? 'To Play' : 'To Watch';
+  if (status === 'in_progress') return category === 'game' ? 'Playing' : 'Watching';
+  if (status === 'completed') return 'Completed';
+  return 'Dropped';
+}
+
 export default function TitleDetailPage({ params }: TitlePageProps) {
   const hydrated = useHydrated();
   const resolvedParams = use(params);
@@ -57,46 +81,70 @@ export default function TitleDetailPage({ params }: TitlePageProps) {
   const [similarTitles, setSimilarTitles] = useState<MediaItem[]>([]);
   const [loadedId, setLoadedId] = useState<string | null>(null);
   const isLoading = loadedId !== mediaId;
-  const [isSaved, setIsSaved] = useState(false);
+  const [myListStatus, setMyListStatus] = useState<MyListStatus | null>(null);
+  const [isMyListMenuOpen, setIsMyListMenuOpen] = useState(false);
+  const myListMenuRef = useRef<HTMLDivElement>(null);
+  const isSaved = myListStatus !== null;
   const [isReviewModalOpen, setIsReviewModalOpen] = useState(false);
   const [userRating, setUserRating] = useState<number>(5);
+  const [hasUserRated, setHasUserRated] = useState(false);
   const [reviewText, setReviewText] = useState('');
   const [reviewsList, setReviewsList] = useState<DetailedReview[]>(DEFAULT_REVIEWS);
+
+  useEffect(() => {
+    if (!isMyListMenuOpen) return;
+    const closeOnOutsidePointer = (event: PointerEvent) => {
+      if (!myListMenuRef.current?.contains(event.target as Node)) setIsMyListMenuOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIsMyListMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', closeOnOutsidePointer);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsidePointer);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [isMyListMenuOpen]);
 
   // Fetch real title details from API by ID
   useEffect(() => {
     let isMounted = true;
-    setItem(null);
-    setSimilarTitles([]);
-    setIsSaved(false);
-    setUserRating(5);
-    setReviewText('');
-    setReviewsList(DEFAULT_REVIEWS);
     fetchLiveDetails(mediaId)
       .then(data => {
         if (!isMounted) return;
         setItem(data);
+        setIsReviewModalOpen(false);
+        setUserRating(5);
+        setHasUserRated(false);
+        setReviewText('');
+        setReviewsList(DEFAULT_REVIEWS);
+        setSimilarTitles([]);
+        setMyListStatus(null);
+        setIsMyListMenuOpen(false);
         if (data) {
           // ✅ Check if already saved in MyList (from localStorage)
           const myList = getStoredMyList();
-          setIsSaved(myList.some(m => m.mediaId === mediaId));
+          setMyListStatus(myList.find(m => m.mediaId === mediaId)?.status ?? null);
 
           // ✅ Load persisted user reviews for this title
           const storedReviews = getStoredReviews();
           const myReview = storedReviews.find(r => r.mediaId === mediaId);
           if (myReview) {
             setUserRating(myReview.rating);
+            setHasUserRated(true);
             setReviewText(myReview.reviewText || '');
-            // Add "your" review to the top of reviewsList
-            setReviewsList(prev => [
-              {
-                username: 'you',
-                avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=120&q=80',
-                rating: myReview.rating,
-                text: myReview.reviewText || '',
-              },
-              ...prev.filter(r => r.username !== 'you'),
-            ]);
+            if (myReview.reviewText?.trim()) {
+              setReviewsList([
+                {
+                  username: 'you',
+                  avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=120&q=80',
+                  rating: myReview.rating,
+                  text: myReview.reviewText,
+                },
+                ...DEFAULT_REVIEWS,
+              ]);
+            }
           }
 
           // Fetch similar titles from the same category
@@ -127,6 +175,7 @@ export default function TitleDetailPage({ params }: TitlePageProps) {
     if (!reviewText.trim() || !item) return;
 
     saveStoredReview(mediaId, item.category, item.title, userRating, reviewText, [...item.genres, ...(item.genreTags || [])]);
+    setHasUserRated(true);
 
     setReviewsList(prev => [
       {
@@ -141,16 +190,19 @@ export default function TitleDetailPage({ params }: TitlePageProps) {
     setIsReviewModalOpen(false);
   };
 
-  // ✅ Toggle MyList save/unsave with localStorage persistence
-  const handleToggleMyList = () => {
+  const handleQuickRating = (rating: number) => {
     if (!item) return;
-    if (isSaved) {
-      updateMyListItem(item.id, item.category, item.title, item.posterUrl, null);
-      setIsSaved(false);
-    } else {
-      updateMyListItem(item.id, item.category, item.title, item.posterUrl, 'want_to_try', item.externalRating);
-      setIsSaved(true);
-    }
+    setUserRating(rating);
+    setHasUserRated(true);
+    saveStoredRating(mediaId, item.category, item.title, rating, [...item.genres, ...(item.genreTags || [])]);
+  };
+
+  // ✅ Toggle MyList save/unsave with localStorage persistence
+  const handleSetMyListStatus = (status: MyListStatus | null) => {
+    if (!item) return;
+    updateMyListItem(item.id, item.category, item.title, item.posterUrl, status, item.externalRating);
+    setMyListStatus(status);
+    setIsMyListMenuOpen(false);
   };
 
   if (!hydrated || isLoading) {
@@ -336,28 +388,90 @@ export default function TitleDetailPage({ params }: TitlePageProps) {
             {/* Right Column: Actions & User Reviews */}
             <div className="space-y-6">
               {/* Add to MyList Button */}
-              <button
-                onClick={handleToggleMyList}
-                className={`w-full flex items-center justify-center gap-2 rounded-xl py-3 text-sm font-bold transition-all shadow-lg ${
-                  isSaved
-                    ? 'bg-emerald-700 text-white shadow-emerald-950/60'
-                    : 'bg-[#BE123C] text-white hover:bg-rose-700 shadow-rose-950/60'
-                }`}
-              >
-                {isSaved ? (
-                  <>
-                    <BookmarkCheck className="h-4 w-4" />
-                    <span>Saved in MyList</span>
-                  </>
-                ) : (
-                  <>
-                    <Bookmark className="h-4 w-4" />
-                    <span>Add to MyList</span>
-                  </>
+              <div ref={myListMenuRef} className="relative z-30">
+                <div className={`flex overflow-hidden rounded-xl text-sm font-bold text-white shadow-lg ${
+                  myListStatus ? MY_LIST_BUTTON_COLORS[myListStatus] : 'bg-[#BE123C] hover:bg-rose-700 shadow-rose-950/60'
+                }`}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!isSaved) handleSetMyListStatus('want_to_try');
+                    }}
+                    className={`flex flex-1 items-center justify-center gap-2 px-4 py-3 transition-colors ${isSaved ? 'cursor-default' : 'hover:bg-black/10'}`}
+                  >
+                    {isSaved ? <BookmarkCheck className="h-4 w-4" /> : <Bookmark className="h-4 w-4" />}
+                    <span>{myListStatus ? myListStatusLabel(myListStatus, item.category) : 'Add to MyList'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsMyListMenuOpen(open => !open)}
+                    aria-label="Choose MyList status"
+                    aria-haspopup="menu"
+                    aria-expanded={isMyListMenuOpen}
+                    className="border-l border-white/20 px-4 transition-colors hover:bg-black/10"
+                  >
+                    <ChevronDown className={`h-4 w-4 transition-transform ${isMyListMenuOpen ? 'rotate-180' : ''}`} />
+                  </button>
+                </div>
+                {isMyListMenuOpen && (
+                  <div role="menu" className="absolute right-0 top-full mt-2 w-full overflow-hidden rounded-xl border border-zinc-700 bg-[#14171F] p-1.5 shadow-2xl">
+                    {MY_LIST_STATUSES.map(status => (
+                      <button
+                        key={status}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={myListStatus === status}
+                        onClick={() => handleSetMyListStatus(status)}
+                        className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-xs font-semibold transition-colors ${MY_LIST_STATUS_COLORS[status].row}`}
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <span className={`h-2 w-2 rounded-full ${MY_LIST_STATUS_COLORS[status].dot}`} />
+                          {myListStatusLabel(status, item.category)}
+                        </span>
+                        {myListStatus === status && <Check className={`h-4 w-4 ${MY_LIST_STATUS_COLORS[status].check}`} />}
+                      </button>
+                    ))}
+                    {isSaved && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => handleSetMyListStatus(null)}
+                        className="mt-1 flex w-full items-center rounded-lg border-t border-zinc-800 px-3 py-2.5 text-left text-xs font-semibold text-rose-300 transition-colors hover:bg-rose-950/40"
+                      >
+                        Remove from MyList
+                      </button>
+                    )}
+                  </div>
                 )}
-              </button>
+              </div>
 
               {/* User Reviews Section */}
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-900/40 bg-[#14171F] px-4 py-3 shadow-lg shadow-black/20">
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-white">Quick rating</p>
+                  <p className="mt-1 text-[10px] text-zinc-400">
+                    {hasUserRated ? `Your rating: ${userRating} / 5` : 'Rate it without writing a review'}
+                  </p>
+                </div>
+                <div role="group" aria-label={`Quick rate ${item.title}`} className="flex shrink-0 items-center gap-0.5">
+                  {[1, 2, 3, 4, 5].map(star => (
+                    <button
+                      key={star}
+                      type="button"
+                      onClick={() => handleQuickRating(star)}
+                      aria-label={`Rate ${star} out of 5`}
+                      aria-pressed={hasUserRated && userRating === star}
+                      className="rounded p-1 transition-transform hover:scale-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-300"
+                    >
+                      <Star className={`h-5 w-5 ${hasUserRated && star <= userRating
+                        ? 'fill-amber-300 text-amber-300'
+                        : 'text-zinc-600 hover:text-amber-200'
+                      }`} />
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <div className="space-y-4">
                 <h3 className="text-sm font-bold text-white tracking-tight">
                   User Reviews
@@ -465,7 +579,10 @@ export default function TitleDetailPage({ params }: TitlePageProps) {
                   <button
                     type="button"
                     key={star}
-                    onClick={() => setUserRating(star)}
+                    onClick={() => {
+                      setUserRating(star);
+                      setHasUserRated(true);
+                    }}
                     className="p-1 hover:scale-125 transition-transform"
                   >
                     <Star

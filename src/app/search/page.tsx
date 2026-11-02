@@ -18,51 +18,54 @@ const CATEGORY_LABELS: Record<SearchCategory, string> = {
   anime: 'Anime',
   game: 'Games',
 };
+const EMPTY_ITEMS: MediaItem[] = [];
+const EMPTY_CATEGORIES: MediaCategory[] = [];
 
 function SearchContent() {
   const searchParams = useSearchParams();
   const query = (searchParams.get('q') || '').trim();
-  const [searchInput, setSearchInput] = useState(query);
-  const [items, setItems] = useState<MediaItem[]>([]);
-  const [page, setPage] = useState(1);
-  const [hasMore, setHasMore] = useState(false);
-  const [unavailableCategories, setUnavailableCategories] = useState<MediaCategory[]>([]);
-  const [isLoading, setIsLoading] = useState(Boolean(query));
-  const [isLoadingMore, setIsLoadingMore] = useState(false);
-  const [loadError, setLoadError] = useState(false);
+  const [searchInputState, setSearchInputState] = useState({ query, value: query });
+  const searchInput = searchInputState.query === query ? searchInputState.value : query;
+  const [searchState, setSearchState] = useState<{
+    query: string;
+    items: MediaItem[];
+    page: number;
+    hasMore: boolean;
+    unavailableCategories: MediaCategory[];
+    loadError: boolean;
+  } | null>(null);
+  const [loadingMoreQuery, setLoadingMoreQuery] = useState<string | null>(null);
+  const currentSearch = searchState?.query === query ? searchState : null;
+  const items = currentSearch?.items ?? EMPTY_ITEMS;
+  const page = currentSearch?.page ?? 1;
+  const hasMore = currentSearch?.hasMore ?? false;
+  const unavailableCategories = currentSearch?.unavailableCategories ?? EMPTY_CATEGORIES;
+  const isLoading = Boolean(query) && currentSearch === null;
+  const isLoadingMore = loadingMoreQuery === query;
+  const loadError = currentSearch?.loadError ?? false;
   const [activeCategory, setActiveCategory] = useState<SearchCategory>('all');
-
-  useEffect(() => setSearchInput(query), [query]);
 
   useEffect(() => {
     const controller = new AbortController();
-    setItems([]);
-    setPage(1);
-    setHasMore(false);
-    setUnavailableCategories([]);
-    setLoadError(false);
 
-    if (!query) {
-      setIsLoading(false);
-      return () => controller.abort();
-    }
+    if (!query) return () => controller.abort();
 
-    setIsLoading(true);
     fetchGlobalSearch(query, 1)
       .then((result: GlobalSearchPage) => {
         if (controller.signal.aborted) return;
-        setItems(result.items);
-        setPage(result.page);
-        setHasMore(result.hasMore);
-        setUnavailableCategories(result.unavailableCategories);
+        setSearchState({ query, ...result, loadError: false });
       })
       .catch(error => {
         if (controller.signal.aborted) return;
         console.error('Global catalog search failed:', error);
-        setLoadError(true);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setIsLoading(false);
+        setSearchState({
+          query,
+          items: [],
+          page: 1,
+          hasMore: false,
+          unavailableCategories: [],
+          loadError: true,
+        });
       });
 
     return () => controller.abort();
@@ -75,23 +78,29 @@ function SearchContent() {
 
   const loadMore = async () => {
     if (isLoadingMore || !hasMore || !query) return;
-    setIsLoadingMore(true);
+    setLoadingMoreQuery(query);
     try {
       const result = await fetchGlobalSearch(query, page + 1);
-      setItems(current => [...new Map([...current, ...result.items].map(item => [item.id, item])).values()]);
-      setPage(result.page);
-      setHasMore(result.hasMore);
-      setUnavailableCategories(current => [...new Set([...current, ...result.unavailableCategories])]);
+      setSearchState(current => {
+        if (current?.query !== query) return current;
+        return {
+          ...current,
+          items: [...new Map([...current.items, ...result.items].map(item => [item.id, item])).values()],
+          page: result.page,
+          hasMore: result.hasMore,
+          unavailableCategories: [...new Set([...current.unavailableCategories, ...result.unavailableCategories])],
+        };
+      });
     } catch (error) {
       console.error('Failed to load more global search results:', error);
     } finally {
-      setIsLoadingMore(false);
+      setLoadingMoreQuery(current => current === query ? null : current);
     }
   };
 
   return (
     <div className="min-h-screen bg-[#0B0D11] text-zinc-100 flex flex-col font-sans">
-      <Navbar searchQuery={searchInput} onSearchChange={setSearchInput} />
+      <Navbar searchQuery={searchInput} onSearchChange={value => setSearchInputState({ query, value })} />
 
       <main className="mx-auto w-full max-w-[1760px] flex-1 px-4 py-10 sm:px-6">
         <div className="mb-7">
