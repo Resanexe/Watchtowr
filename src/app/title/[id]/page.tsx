@@ -1,16 +1,15 @@
 'use client';
 
-import React, { useState, useEffect, use, useRef } from 'react';
+import React, { useState, useEffect, use } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import {
   Star,
   Clock,
   Shield,
-  Bookmark,
-  BookmarkCheck,
   Check,
-  ChevronDown,
+  ThumbsUp,
+  ThumbsDown,
   ArrowLeft,
   X,
   Loader2,
@@ -18,15 +17,17 @@ import {
 import { Navbar } from '@/components/Navbar';
 import { Footer } from '@/components/Footer';
 import { WatchtowrCard } from '@/components/WatchtowrCard';
-import { fetchLiveDetails, fetchLiveCategoryFeed } from '@/lib/api-service';
-import { MediaCategory, MediaItem, MyListStatus } from '@/types';
+import { fetchLiveDetails, fetchLiveCategoryFeed, fetchTitleEpisodes } from '@/lib/api-service';
+import { EpisodePage, MediaCategory, MediaItem, MyListStatus } from '@/types';
 import { DetailedReview } from '@/lib/mock-data';
 import {
   getStoredMyList,
+  getStoredFeedback,
   updateMyListItem,
   getStoredReviews,
   saveStoredRating,
   saveStoredReview,
+  togglePreferenceSignal,
 } from '@/lib/storage';
 import { useHydrated } from '@/lib/use-hydrated';
 
@@ -52,17 +53,17 @@ const DEFAULT_REVIEWS: DetailedReview[] = [
 ];
 
 const MY_LIST_STATUSES: MyListStatus[] = ['want_to_try', 'in_progress', 'completed', 'dropped'];
-const MY_LIST_STATUS_COLORS: Record<MyListStatus, { row: string; dot: string; check: string }> = {
-  want_to_try: { row: 'text-sky-200 hover:bg-sky-500/15', dot: 'bg-sky-400', check: 'text-sky-300' },
-  in_progress: { row: 'text-violet-200 hover:bg-violet-500/15', dot: 'bg-violet-400', check: 'text-violet-300' },
-  completed: { row: 'text-emerald-200 hover:bg-emerald-500/15', dot: 'bg-emerald-400', check: 'text-emerald-300' },
-  dropped: { row: 'text-rose-200 hover:bg-rose-500/15', dot: 'bg-rose-400', check: 'text-rose-300' },
+const MY_LIST_STATUS_STYLES: Record<MyListStatus, string> = {
+  want_to_try: 'bg-gradient-to-b from-sky-400/25 to-sky-500/10 text-sky-100 shadow-[inset_0_0_0_1px_rgba(56,189,248,.75)]',
+  in_progress: 'bg-gradient-to-b from-violet-400/25 to-violet-500/10 text-violet-100 shadow-[inset_0_0_0_1px_rgba(167,139,250,.75)]',
+  completed: 'bg-gradient-to-b from-emerald-400/25 to-emerald-500/10 text-emerald-100 shadow-[inset_0_0_0_1px_rgba(52,211,153,.75)]',
+  dropped: 'bg-gradient-to-b from-rose-400/25 to-rose-500/10 text-rose-100 shadow-[inset_0_0_0_1px_rgba(251,113,133,.75)]',
 };
-const MY_LIST_BUTTON_COLORS: Record<MyListStatus, string> = {
-  want_to_try: 'bg-sky-700 hover:bg-sky-600 shadow-sky-950/60',
-  in_progress: 'bg-violet-700 hover:bg-violet-600 shadow-violet-950/60',
-  completed: 'bg-emerald-700 hover:bg-emerald-600 shadow-emerald-950/60',
-  dropped: 'bg-rose-800 hover:bg-rose-700 shadow-rose-950/60',
+const MY_LIST_STATUS_SYMBOLS: Record<MyListStatus, string> = {
+  want_to_try: '🔖',
+  in_progress: '▶',
+  completed: '✓',
+  dropped: '×',
 };
 
 function myListStatusLabel(status: MyListStatus, category: MediaCategory): string {
@@ -72,6 +73,59 @@ function myListStatusLabel(status: MyListStatus, category: MediaCategory): strin
   return 'Dropped';
 }
 
+function ReviewPanel({
+  title,
+  hasUserRated,
+  userRating,
+  reviews,
+  onQuickRate,
+  onWriteReview,
+}: {
+  title: string;
+  hasUserRated: boolean;
+  userRating: number;
+  reviews: DetailedReview[];
+  onQuickRate: (rating: number) => void;
+  onWriteReview: () => void;
+}) {
+  return (
+    <section className="space-y-5">
+      <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-900/40 bg-[#14171F] px-4 py-3 shadow-lg shadow-black/20">
+        <div className="min-w-0">
+          <p className="text-xs font-bold text-white">Quick rating</p>
+          <p className="mt-1 text-[10px] text-zinc-400">{hasUserRated ? `Your rating: ${userRating} / 5` : 'Rate it without writing a review'}</p>
+        </div>
+        <div role="group" aria-label={`Quick rate ${title}`} className="flex shrink-0 items-center gap-0.5">
+          {[1, 2, 3, 4, 5].map(star => (
+            <button key={star} type="button" onClick={() => onQuickRate(star)} aria-label={`Rate ${star} out of 5`} aria-pressed={hasUserRated && userRating === star} className="rounded p-1 transition-transform hover:scale-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-300">
+              <Star className={`h-5 w-5 ${hasUserRated && star <= userRating ? 'fill-amber-300 text-amber-300' : 'text-zinc-600 hover:text-amber-200'}`} />
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="space-y-3">
+        <h3 className="text-sm font-bold text-white tracking-tight">User Reviews</h3>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+        {reviews.map((review, index) => (
+          <div key={index} className="rounded-xl border border-zinc-800/80 bg-[#14171F] p-3.5 space-y-2">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Image src={review.avatarUrl} alt={review.username} width={24} height={24} className="h-6 w-6 rounded-full object-cover border border-zinc-700" />
+                <span className="text-xs font-semibold text-zinc-200">{review.username}</span>
+              </div>
+              <div className="flex items-center gap-0.5 text-xs text-[#FACC15]"><Star className="h-3 w-3 fill-[#FACC15]" /><span className="font-bold text-[11px]">{review.rating.toFixed(1)}</span></div>
+            </div>
+            <p className="text-xs leading-relaxed text-zinc-300">{review.text}</p>
+          </div>
+        ))}
+        </div>
+        <button onClick={onWriteReview} className="w-full rounded-xl border border-rose-900/60 bg-transparent py-2.5 text-xs font-bold text-rose-400 hover:bg-rose-950/30 hover:border-rose-700 transition-colors">Write a Review</button>
+      </div>
+    </section>
+  );
+}
+
 export default function TitleDetailPage({ params }: TitlePageProps) {
   const hydrated = useHydrated();
   const resolvedParams = use(params);
@@ -79,33 +133,19 @@ export default function TitleDetailPage({ params }: TitlePageProps) {
 
   const [item, setItem] = useState<MediaItem | null>(null);
   const [similarTitles, setSimilarTitles] = useState<MediaItem[]>([]);
+  const [episodePage, setEpisodePage] = useState<EpisodePage | null>(null);
+  const [selectedSeason, setSelectedSeason] = useState(1);
+  const [visibleEpisodeCount, setVisibleEpisodeCount] = useState(24);
   const [loadedId, setLoadedId] = useState<string | null>(null);
   const isLoading = loadedId !== mediaId;
   const [myListStatus, setMyListStatus] = useState<MyListStatus | null>(null);
-  const [isMyListMenuOpen, setIsMyListMenuOpen] = useState(false);
-  const myListMenuRef = useRef<HTMLDivElement>(null);
+  const [preference, setPreference] = useState<'liked' | 'disliked' | null>(null);
   const isSaved = myListStatus !== null;
   const [isReviewModalOpen, setIsReviewModalOpen] = useState(false);
   const [userRating, setUserRating] = useState<number>(5);
   const [hasUserRated, setHasUserRated] = useState(false);
   const [reviewText, setReviewText] = useState('');
   const [reviewsList, setReviewsList] = useState<DetailedReview[]>(DEFAULT_REVIEWS);
-
-  useEffect(() => {
-    if (!isMyListMenuOpen) return;
-    const closeOnOutsidePointer = (event: PointerEvent) => {
-      if (!myListMenuRef.current?.contains(event.target as Node)) setIsMyListMenuOpen(false);
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setIsMyListMenuOpen(false);
-    };
-    document.addEventListener('pointerdown', closeOnOutsidePointer);
-    document.addEventListener('keydown', closeOnEscape);
-    return () => {
-      document.removeEventListener('pointerdown', closeOnOutsidePointer);
-      document.removeEventListener('keydown', closeOnEscape);
-    };
-  }, [isMyListMenuOpen]);
 
   // Fetch real title details from API by ID
   useEffect(() => {
@@ -120,12 +160,19 @@ export default function TitleDetailPage({ params }: TitlePageProps) {
         setReviewText('');
         setReviewsList(DEFAULT_REVIEWS);
         setSimilarTitles([]);
+        setEpisodePage(null);
+        setSelectedSeason(1);
+        setVisibleEpisodeCount(24);
         setMyListStatus(null);
-        setIsMyListMenuOpen(false);
+        setPreference(null);
         if (data) {
           // ✅ Check if already saved in MyList (from localStorage)
           const myList = getStoredMyList();
           setMyListStatus(myList.find(m => m.mediaId === mediaId)?.status ?? null);
+          const storedPreference = getStoredFeedback().find(signal =>
+            signal.mediaId === mediaId && (signal.type === 'liked' || signal.type === 'disliked')
+          );
+          setPreference(storedPreference?.type === 'liked' || storedPreference?.type === 'disliked' ? storedPreference.type : null);
 
           // ✅ Load persisted user reviews for this title
           const storedReviews = getStoredReviews();
@@ -169,6 +216,22 @@ export default function TitleDetailPage({ params }: TitlePageProps) {
     };
   }, [mediaId]);
 
+  useEffect(() => {
+    if (!item || (item.category !== 'tv' && item.category !== 'anime')) return;
+    let isMounted = true;
+    fetchTitleEpisodes(mediaId, item.category === 'tv' ? selectedSeason : undefined)
+      .then(data => {
+        if (isMounted) setEpisodePage(data);
+      })
+      .catch(error => {
+        console.error('Failed to fetch episode list:', error);
+        if (isMounted) setEpisodePage({ episodes: [], titlesAvailable: false });
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, [item, mediaId, selectedSeason]);
+
   // ✅ Persist review to localStorage and update local UI list
   const handleSubmitReview = (e: React.FormEvent) => {
     e.preventDefault();
@@ -202,7 +265,20 @@ export default function TitleDetailPage({ params }: TitlePageProps) {
     if (!item) return;
     updateMyListItem(item.id, item.category, item.title, item.posterUrl, status, item.externalRating);
     setMyListStatus(status);
-    setIsMyListMenuOpen(false);
+  };
+
+  const handlePreference = (type: 'liked' | 'disliked') => {
+    if (!item) return;
+    const feedback = togglePreferenceSignal(
+      item.id,
+      item.category,
+      type,
+      [...item.genres, ...(item.genreTags || [])],
+      item.title,
+      item.posterUrl,
+    );
+    const signal = feedback.find(entry => entry.mediaId === item.id && entry.type === type);
+    setPreference(signal ? type : null);
   };
 
   if (!hydrated || isLoading) {
@@ -387,135 +463,149 @@ export default function TitleDetailPage({ params }: TitlePageProps) {
 
             {/* Right Column: Actions & User Reviews */}
             <div className="space-y-6">
-              {/* Add to MyList Button */}
-              <div ref={myListMenuRef} className="relative z-30">
-                <div className={`flex overflow-hidden rounded-xl text-sm font-bold text-white shadow-lg ${
-                  myListStatus ? MY_LIST_BUTTON_COLORS[myListStatus] : 'bg-[#BE123C] hover:bg-rose-700 shadow-rose-950/60'
-                }`}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!isSaved) handleSetMyListStatus('want_to_try');
-                    }}
-                    className={`flex flex-1 items-center justify-center gap-2 px-4 py-3 transition-colors ${isSaved ? 'cursor-default' : 'hover:bg-black/10'}`}
-                  >
-                    {isSaved ? <BookmarkCheck className="h-4 w-4" /> : <Bookmark className="h-4 w-4" />}
-                    <span>{myListStatus ? myListStatusLabel(myListStatus, item.category) : 'Add to MyList'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsMyListMenuOpen(open => !open)}
-                    aria-label="Choose MyList status"
-                    aria-haspopup="menu"
-                    aria-expanded={isMyListMenuOpen}
-                    className="border-l border-white/20 px-4 transition-colors hover:bg-black/10"
-                  >
-                    <ChevronDown className={`h-4 w-4 transition-transform ${isMyListMenuOpen ? 'rotate-180' : ''}`} />
-                  </button>
+              {/* Four direct list actions keep each status one tap away. */}
+              <div className="overflow-hidden rounded-2xl border border-zinc-700/80 bg-[#11141B] shadow-xl shadow-black/20">
+                <div className="flex items-center justify-between border-b border-zinc-800 bg-zinc-900/70 px-3.5 py-2.5">
+                  <div className="flex items-center gap-2">
+                    <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#BE123C]/20 text-sm">🔖</span>
+                    <div>
+                      <p className="text-xs font-bold text-white">MyList</p>
+                      <p className="text-[10px] text-zinc-500">Choose your progress</p>
+                    </div>
+                  </div>
+                  {myListStatus && <span className="text-[10px] font-semibold text-zinc-400">Saved</span>}
                 </div>
-                {isMyListMenuOpen && (
-                  <div role="menu" className="absolute right-0 top-full mt-2 w-full overflow-hidden rounded-xl border border-zinc-700 bg-[#14171F] p-1.5 shadow-2xl">
-                    {MY_LIST_STATUSES.map(status => (
+                <div className="grid grid-cols-4 gap-px bg-zinc-700/80" role="group" aria-label={`Set MyList status for ${item.title}`}>
+                  {MY_LIST_STATUSES.map(status => {
+                    const isActive = myListStatus === status;
+                    return (
                       <button
                         key={status}
                         type="button"
-                        role="menuitemradio"
-                        aria-checked={myListStatus === status}
-                        onClick={() => handleSetMyListStatus(status)}
-                        className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-xs font-semibold transition-colors ${MY_LIST_STATUS_COLORS[status].row}`}
+                        aria-pressed={isActive}
+                        title={isActive ? `Remove ${item.title} from MyList` : `Mark as ${myListStatusLabel(status, item.category)}`}
+                        onClick={() => handleSetMyListStatus(isActive ? null : status)}
+                        className={`group relative flex min-h-[88px] flex-col items-center justify-center gap-1.5 bg-[#14171F] px-1.5 py-2 text-center text-[10px] font-bold leading-tight transition-all focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-white ${
+                          isActive
+                            ? MY_LIST_STATUS_STYLES[status]
+                            : 'text-zinc-400 hover:z-10 hover:bg-zinc-800 hover:text-white'
+                        }`}
                       >
-                        <span className="flex items-center gap-2.5">
-                          <span className={`h-2 w-2 rounded-full ${MY_LIST_STATUS_COLORS[status].dot}`} />
-                          {myListStatusLabel(status, item.category)}
+                        <span className={`flex h-7 w-7 items-center justify-center rounded-full text-sm transition-transform group-hover:scale-110 ${
+                          isActive ? 'bg-white/15' : 'bg-zinc-800 text-zinc-400 group-hover:bg-zinc-700 group-hover:text-white'
+                        }`}>
+                          {isActive ? <Check className="h-4 w-4" /> : MY_LIST_STATUS_SYMBOLS[status]}
                         </span>
-                        {myListStatus === status && <Check className={`h-4 w-4 ${MY_LIST_STATUS_COLORS[status].check}`} />}
+                        <span>{myListStatusLabel(status, item.category)}</span>
+                        {isActive && <span className="absolute bottom-0 h-0.5 w-8 rounded-full bg-current" />}
                       </button>
-                    ))}
-                    {isSaved && (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => handleSetMyListStatus(null)}
-                        className="mt-1 flex w-full items-center rounded-lg border-t border-zinc-800 px-3 py-2.5 text-left text-xs font-semibold text-rose-300 transition-colors hover:bg-rose-950/40"
-                      >
-                        Remove from MyList
-                      </button>
-                    )}
-                  </div>
+                    );
+                  })}
+                </div>
+                {isSaved && <p className="border-t border-zinc-800 px-3.5 py-2 text-[10px] text-zinc-500">Tap the selected status again to remove it from MyList.</p>}
+              </div>
+
+              <div className="overflow-hidden rounded-2xl border border-zinc-700/80 bg-[#11141B] shadow-xl shadow-black/20">
+                <div className="border-b border-zinc-800 bg-zinc-900/70 px-3.5 py-2.5">
+                  <p className="text-xs font-bold text-white">Tune your recommendations</p>
+                  <p className="text-[10px] text-zinc-500">This shapes similar titles in your feed.</p>
+                </div>
+                <div className="grid grid-cols-2 gap-px bg-zinc-700/80">
+                  <button
+                    type="button"
+                    aria-pressed={preference === 'liked'}
+                    onClick={() => handlePreference('liked')}
+                    className={`flex items-center justify-center gap-2 px-3 py-3 text-xs font-bold transition-colors ${
+                      preference === 'liked'
+                        ? 'bg-emerald-500/20 text-emerald-200 shadow-[inset_0_-2px_0_#34D399]'
+                        : 'bg-[#14171F] text-zinc-300 hover:bg-emerald-500/10 hover:text-emerald-200'
+                    }`}
+                  >
+                    <ThumbsUp className="h-4 w-4" /> Like
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={preference === 'disliked'}
+                    onClick={() => handlePreference('disliked')}
+                    className={`flex items-center justify-center gap-2 px-3 py-3 text-xs font-bold transition-colors ${
+                      preference === 'disliked'
+                        ? 'bg-rose-500/20 text-rose-200 shadow-[inset_0_-2px_0_#FB7185]'
+                        : 'bg-[#14171F] text-zinc-300 hover:bg-rose-500/10 hover:text-rose-200'
+                    }`}
+                  >
+                    <ThumbsDown className="h-4 w-4" /> Dislike
+                  </button>
+                </div>
+              </div>
+
+            </div>
+          </div>
+
+          <div className="mt-10 border-t border-zinc-800/80 pt-8">
+            <ReviewPanel
+              title={item.title}
+              hasUserRated={hasUserRated}
+              userRating={userRating}
+              reviews={reviewsList}
+              onQuickRate={handleQuickRating}
+              onWriteReview={() => setIsReviewModalOpen(true)}
+            />
+          </div>
+
+            {(item.category === 'tv' || item.category === 'anime') && (
+            <section className="mt-10 border-t border-zinc-800/80 pt-8">
+              <div className="flex flex-wrap items-end justify-between gap-4">
+                <div>
+                  <h3 className="text-base font-bold text-white tracking-tight">Episodes</h3>
+                  <p className="mt-1 text-xs text-zinc-500">
+                    {episodePage?.episodes.length
+                      ? `${episodePage.episodes.length} episode${episodePage.episodes.length === 1 ? '' : 's'}${episodePage.titlesAvailable ? ' · titles from the provider' : ' · episode titles unavailable'}`
+                      : 'Loading episode list…'}
+                  </p>
+                </div>
+                {item.category === 'tv' && episodePage?.seasons && episodePage.seasons.length > 1 && (
+                  <label className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                    Season
+                    <select
+                      value={selectedSeason}
+                      onChange={event => { setSelectedSeason(Number(event.target.value)); setVisibleEpisodeCount(24); }}
+                      className="ml-2 rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs font-medium normal-case tracking-normal text-zinc-200"
+                    >
+                      {episodePage.seasons.map(season => <option key={season.number} value={season.number}>{season.name}{season.episodeCount ? ` (${season.episodeCount})` : ''}</option>)}
+                    </select>
+                  </label>
                 )}
               </div>
 
-              {/* User Reviews Section */}
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-900/40 bg-[#14171F] px-4 py-3 shadow-lg shadow-black/20">
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-white">Quick rating</p>
-                  <p className="mt-1 text-[10px] text-zinc-400">
-                    {hasUserRated ? `Your rating: ${userRating} / 5` : 'Rate it without writing a review'}
-                  </p>
+              {episodePage === null ? (
+                <div className="mt-5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {[1, 2, 3, 4].map(number => <div key={number} className="h-20 animate-pulse rounded-xl border border-zinc-800 bg-[#14171F]" />)}
                 </div>
-                <div role="group" aria-label={`Quick rate ${item.title}`} className="flex shrink-0 items-center gap-0.5">
-                  {[1, 2, 3, 4, 5].map(star => (
-                    <button
-                      key={star}
-                      type="button"
-                      onClick={() => handleQuickRating(star)}
-                      aria-label={`Rate ${star} out of 5`}
-                      aria-pressed={hasUserRated && userRating === star}
-                      className="rounded p-1 transition-transform hover:scale-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-300"
-                    >
-                      <Star className={`h-5 w-5 ${hasUserRated && star <= userRating
-                        ? 'fill-amber-300 text-amber-300'
-                        : 'text-zinc-600 hover:text-amber-200'
-                      }`} />
+              ) : episodePage.episodes.length === 0 ? (
+                <p className="mt-5 rounded-xl border border-zinc-800 bg-[#14171F] px-4 py-5 text-xs text-zinc-500">No episode records are currently available from this provider.</p>
+              ) : (
+                <>
+                  <div className="mt-5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {episodePage.episodes.slice(0, visibleEpisodeCount).map(episode => (
+                      <article key={`${episode.seasonNumber || selectedSeason}-${episode.number}`} className="flex gap-3 rounded-xl border border-zinc-800 bg-[#14171F] p-3 transition-colors hover:border-zinc-700">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#BE123C]/15 text-xs font-bold text-rose-200">{episode.number}</span>
+                        <div className="min-w-0">
+                          <h4 className="truncate text-xs font-bold text-zinc-100">{episode.title || `Episode ${episode.number}`}</h4>
+                          <p className="mt-0.5 text-[10px] text-zinc-500">{episode.airDate || (episode.runtimeMinutes ? `${episode.runtimeMinutes} min` : episode.title ? 'Episode title provided by source' : 'Title unavailable')}</p>
+                          {episode.overview && <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-zinc-400">{episode.overview}</p>}
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                  {visibleEpisodeCount < episodePage.episodes.length && (
+                    <button type="button" onClick={() => setVisibleEpisodeCount(count => count + 24)} className="mt-4 rounded-lg border border-zinc-700 bg-[#14171F] px-4 py-2 text-xs font-semibold text-zinc-300 transition-colors hover:border-zinc-500 hover:text-white">
+                      Show 24 more episodes
                     </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-4">
-                <h3 className="text-sm font-bold text-white tracking-tight">
-                  User Reviews
-                </h3>
-
-                <div className="space-y-3">
-                  {reviewsList.map((rev, idx) => (
-                    <div
-                      key={idx}
-                      className="rounded-xl border border-zinc-800/80 bg-[#14171F] p-3.5 space-y-2"
-                    >
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <Image
-                            src={rev.avatarUrl}
-                            alt={rev.username}
-                            width={24}
-                            height={24}
-                            className="h-6 w-6 rounded-full object-cover border border-zinc-700"
-                          />
-                          <span className="text-xs font-semibold text-zinc-200">{rev.username}</span>
-                        </div>
-                        <div className="flex items-center gap-0.5 text-xs text-[#FACC15]">
-                          <Star className="h-3 w-3 fill-[#FACC15]" />
-                          <span className="font-bold text-[11px]">{rev.rating.toFixed(1)}</span>
-                        </div>
-                      </div>
-                      <p className="text-xs text-zinc-300 leading-relaxed font-normal">
-                        {rev.text}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Write a Review Button */}
-                <button
-                  onClick={() => setIsReviewModalOpen(true)}
-                  className="w-full rounded-xl border border-rose-900/60 bg-transparent py-2.5 text-xs font-bold text-rose-400 hover:bg-rose-950/30 hover:border-rose-700 transition-colors"
-                >
-                  Write a Review
-                </button>
-              </div>
-            </div>
-          </div>
+                  )}
+                </>
+              )}
+            </section>
+            )}
 
           {/* Bottom Section: You Might Also Like */}
           {similarTitles.length > 0 && (
@@ -523,7 +613,7 @@ export default function TitleDetailPage({ params }: TitlePageProps) {
               <h3 className="text-base font-bold text-white tracking-tight mb-5">
                 You Might Also Like
               </h3>
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-7 2xl:grid-cols-8">
                 {similarTitles.map(sim => (
                   <WatchtowrCard key={sim.id} item={sim} variant="vertical" />
                 ))}

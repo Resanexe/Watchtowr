@@ -10,13 +10,24 @@ import { WatchtowrCard } from '@/components/WatchtowrCard';
 import { fetchHomepageSection } from '@/lib/api-service';
 import { DEFAULT_PREFERENCES, normalizePreferences, STORAGE_KEYS } from '@/lib/storage';
 import { useStoredValue } from '@/lib/use-stored-value';
-import { scoreAndRankRecommendations } from '@/lib/recommendation-engine';
+import { genreMatches, scoreAndRankRecommendations } from '@/lib/recommendation-engine';
 import { CatalogSection, MediaCategory, MediaItem, MyListItem, UserFeedback, UserReview } from '@/types';
 
 type CollectionCategory = MediaCategory | 'all';
 
 const CATEGORIES: CollectionCategory[] = ['all', 'movie', 'tv', 'anime', 'game'];
 const SECTIONS: CatalogSection[] = ['picks', 'trending', 'top-rated', 'recently-added'];
+const ALL_SECTIONS: CatalogSection[] = [
+  ...SECTIONS,
+  'hidden-gems',
+  'quick-picks',
+  'new-upcoming',
+  'because-you-like',
+  'fresh-discoveries',
+  'one-season-binge',
+  'animated-movies',
+  'animated-tv',
+];
 const CATEGORY_LABELS: Record<CollectionCategory, string> = {
   all: 'All',
   movie: 'Movies',
@@ -29,6 +40,14 @@ const SECTION_LABELS: Record<CatalogSection, string> = {
   trending: 'Trending Now',
   'top-rated': 'Top Rated',
   'recently-added': 'Recently Added',
+  'hidden-gems': 'Hidden Gems',
+  'quick-picks': 'Quick Picks',
+  'new-upcoming': 'New & Upcoming',
+  'because-you-like': 'Because You Like…',
+  'fresh-discoveries': 'Fresh Discoveries',
+  'one-season-binge': 'One-Season Binge',
+  'animated-movies': 'Animated Movies',
+  'animated-tv': 'Animated TV Shows',
 };
 const EMPTY_MY_LIST: MyListItem[] = [];
 const EMPTY_REVIEWS: UserReview[] = [];
@@ -40,7 +59,7 @@ function isCategory(value: string | null): value is CollectionCategory {
 }
 
 function isSection(value: string | null): value is CatalogSection {
-  return value !== null && SECTIONS.includes(value as CatalogSection);
+  return value !== null && ALL_SECTIONS.includes(value as CatalogSection);
 }
 
 function CollectionContent() {
@@ -76,6 +95,14 @@ function CollectionContent() {
   const myList = useStoredValue(STORAGE_KEYS.myList, EMPTY_MY_LIST);
   const reviews = useStoredValue(STORAGE_KEYS.reviews, EMPTY_REVIEWS);
   const feedback = useStoredValue(STORAGE_KEYS.feedback, EMPTY_FEEDBACK);
+  const becauseGenre = useMemo(() => {
+    if (preferences.preferredGenres[0]) return preferences.preferredGenres[0];
+    const counts = new Map<string, number>();
+    reviews.filter(review => review.rating >= 4).forEach(review =>
+      (review.genres || []).forEach(genre => counts.set(genre, (counts.get(genre) || 0) + 1))
+    );
+    return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+  }, [preferences.preferredGenres, reviews]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -92,9 +119,23 @@ function CollectionContent() {
       });
 
     return () => controller.abort();
-  }, [category, requestKey, section]);
+  }, [category, myList, requestKey, section]);
 
   const rankedItems = useMemo(() => {
+    if (section === 'because-you-like') {
+      if (!becauseGenre) return [];
+      return scoreAndRankRecommendations(items, preferences, myList, reviews, feedback)
+        .filter(item => genreMatches(becauseGenre, [...item.genres, ...(item.genreTags || [])]));
+    }
+    if (section === 'fresh-discoveries') {
+      const seenIds = new Set([
+        ...myList.map(item => item.mediaId),
+        ...reviews.map(review => review.mediaId),
+        ...feedback.map(item => item.mediaId),
+      ]);
+      return scoreAndRankRecommendations(items, preferences, myList, reviews, feedback)
+        .filter(item => !seenIds.has(item.id));
+    }
     if (section !== 'picks') return items;
     const categories: MediaCategory[] = category === 'all'
       ? ['movie', 'tv', 'anime', 'game']
@@ -117,11 +158,14 @@ function CollectionContent() {
       }
     }
     return diversified;
-  }, [category, feedback, items, myList, preferences, reviews, section]);
+  }, [becauseGenre, category, feedback, items, myList, preferences, reviews, section]);
 
-  const visibleItems = useMemo(() =>
-    activeFilter === 'all' ? rankedItems : rankedItems.filter(item => item.category === activeFilter),
-  [activeFilter, rankedItems]);
+  const visibleItems = useMemo(() => {
+    const ignoredIds = new Set(feedback.filter(item => item.type === 'not_interested').map(item => item.mediaId));
+    return rankedItems.filter(item =>
+      !ignoredIds.has(item.id) && (activeFilter === 'all' || item.category === activeFilter)
+    );
+  }, [activeFilter, feedback, rankedItems]);
 
   const loadMore = async () => {
     if (isLoadingMore || !hasMore) return;
@@ -163,7 +207,23 @@ function CollectionContent() {
           <p className="mt-2 text-sm text-zinc-400">
             {section === 'picks'
               ? 'A personalized mix ranked for your tastes.'
-              : `Explore ${SECTION_LABELS[section].toLowerCase()} across ${CATEGORY_LABELS[category].toLowerCase()}.`}
+              : section === 'hidden-gems'
+                ? 'Well-rated titles with lower source popularity, ranked within each category.'
+                : section === 'quick-picks'
+                  ? 'Movies up to 2 hours, episodes up to 30 minutes, or games estimated at 10 hours or less. Unknown lengths are omitted.'
+                  : section === 'new-upcoming'
+                    ? 'Titles released in the last year and upcoming titles identified by their source.'
+                    : section === 'because-you-like'
+                      ? 'Titles matching your preferred genres, ranked with your recommendation signals.'
+                      : section === 'fresh-discoveries'
+                        ? 'Personalized suggestions you have not saved, rated, or marked with feedback.'
+                        : section === 'one-season-binge'
+                          ? 'Completed single-season shows and completed anime with up to 13 episodes.'
+                          : section === 'animated-movies'
+                            ? 'Animated movies from TMDB.'
+                            : section === 'animated-tv'
+                              ? 'Animated TV shows from TMDB.'
+                          : `Explore ${SECTION_LABELS[section].toLowerCase()} across ${CATEGORY_LABELS[category].toLowerCase()}.`}
           </p>
         </div>
 
@@ -197,13 +257,21 @@ function CollectionContent() {
         ) : visibleItems.length === 0 ? (
           <div className="rounded-2xl border border-zinc-800 bg-[#13161F] py-12 text-center text-sm text-zinc-400">
             No titles are available in this collection right now.
+            {hasMore && (
+              <div className="mt-5">
+                <button type="button" onClick={loadMore} disabled={isLoadingMore} className="rounded-xl border border-zinc-700 bg-[#0b0d11] px-5 py-2.5 text-xs font-semibold text-zinc-200 hover:border-zinc-500 disabled:opacity-60">
+                  {isLoadingMore ? 'Loading more…' : 'Continue searching'}
+                </button>
+                {loadMoreError && <p role="alert" className="mt-2 text-xs text-rose-300">Could not load more results. Try again.</p>}
+              </div>
+            )}
           </div>
         ) : (
           <>
             {isFallback && (
               <p className="mb-4 text-xs text-amber-200">A provider is unavailable, so sample titles are shown.</p>
             )}
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6 2xl:grid-cols-7">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-7 2xl:grid-cols-8">
               {visibleItems.map(item => (
                 <WatchtowrCard key={item.id} item={item} />
               ))}

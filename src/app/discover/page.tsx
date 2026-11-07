@@ -43,10 +43,19 @@ function DiscoverContent() {
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
   const [selectedGenres, setSelectedGenres] = useState<string[]>([]);
+  const [genreMatchMode, setGenreMatchMode] = useState<'any' | 'all'>('any');
   const [selectedMoods, setSelectedMoods] = useState<PresetMood[]>([]);
+  const [moodMatchMode, setMoodMatchMode] = useState<'any' | 'all'>('any');
   const [selectedRuntime, setSelectedRuntime] = useState<string | null>(null);
-  const [maxTimeMinutes, setMaxTimeMinutes] = useState<number | undefined>();
   const [selectedRating, setSelectedRating] = useState<string>('Any');
+  const [releaseYearMin, setReleaseYearMin] = useState<number | undefined>();
+  const [releaseYearMax, setReleaseYearMax] = useState<number | undefined>();
+  const [language, setLanguage] = useState('');
+  const [creatorQuery, setCreatorQuery] = useState('');
+  const [tagQuery, setTagQuery] = useState('');
+  const [minVoteCount, setMinVoteCount] = useState<number | undefined>();
+  const [onlyWithPoster, setOnlyWithPoster] = useState(false);
+  const [episodeCountRange, setEpisodeCountRange] = useState('');
   const [selectedPlatform, setSelectedPlatform] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('');
   const [sortBy, setSortBy] = useState('Relevance');
@@ -76,14 +85,32 @@ function DiscoverContent() {
     return { min: 45 };
   }, [activeCategory, selectedRuntime]);
 
+  const episodeCountBounds = useMemo((): { min?: number; max?: number } => {
+    if (episodeCountRange === '1-12') return { min: 1, max: 12 };
+    if (episodeCountRange === '13-26') return { min: 13, max: 26 };
+    if (episodeCountRange === '27-52') return { min: 27, max: 52 };
+    if (episodeCountRange === '53+') return { min: 53 };
+    return {};
+  }, [episodeCountRange]);
+
   const queryFilters = useMemo<FilterState>(() => ({
     category: activeCategory,
     searchQuery: debouncedSearchQuery,
     genres: selectedGenres,
+    genreMatchMode,
     moods: selectedMoods,
+    moodMatchMode,
     minRating: selectedRating === 'Any' ? 0 : Number(selectedRating.replace('+', '')),
     maxRating: 5,
-    maxTimeMinutes,
+    releaseYearMin,
+    releaseYearMax,
+    language: language || undefined,
+    creatorQuery: creatorQuery.trim() || undefined,
+    tagQuery: tagQuery.trim() || undefined,
+    minVoteCount,
+    onlyWithPoster,
+    episodeCountMin: episodeCountBounds.min,
+    episodeCountMax: episodeCountBounds.max,
     runtimeMinMinutes: runtimeRange.min,
     runtimeMaxMinutes: runtimeRange.max,
     strictTimeOnly: true,
@@ -93,7 +120,7 @@ function DiscoverContent() {
       : sortBy === 'Newest' ? 'release'
         : sortBy === 'Title' ? 'title'
           : sortBy === 'Shortest' ? 'shortest_time' : 'recommended',
-  }), [activeCategory, debouncedSearchQuery, maxTimeMinutes, runtimeRange, selectedGenres, selectedMoods, selectedPlatform, selectedRating, selectedStatus, sortBy]);
+  }), [activeCategory, creatorQuery, debouncedSearchQuery, episodeCountBounds, genreMatchMode, language, minVoteCount, moodMatchMode, onlyWithPoster, releaseYearMax, releaseYearMin, runtimeRange, selectedGenres, selectedMoods, selectedPlatform, selectedRating, selectedStatus, sortBy, tagQuery]);
   const queryKey = JSON.stringify(queryFilters);
   const queryKeyRef = useRef(queryKey);
   const isLoading = loadedQueryKey !== queryKey;
@@ -167,28 +194,28 @@ function DiscoverContent() {
       case 'movie':
         return {
           title: 'Filters (Movies)',
-          genres: ['Action', 'Romance', 'Thriller', 'Horror', 'Comedy', 'Sci-Fi', 'Documentary', 'Animation', 'Drama', 'Fantasy'],
+          genres: ['Action', 'Adventure', 'Animation', 'Comedy', 'Crime', 'Documentary', 'Drama', 'Family', 'Fantasy', 'History', 'Horror', 'Music', 'Mystery', 'Romance', 'Sci-Fi', 'Thriller', 'War', 'Western'],
           moods: ALL_PRESET_MOODS,
           runtimeOptions: ['Under 1h30m', '1h30m to 2h', 'Over 2h'],
         };
       case 'tv':
         return {
           title: 'Filters (TV Shows)',
-          genres: ['Action & Adventure', 'Animation', 'Comedy', 'Crime', 'Documentary', 'Drama', 'Family', 'Fantasy', 'Mystery', 'Reality', 'Romance', 'Sci-Fi'],
+          genres: ['Action & Adventure', 'Animation', 'Comedy', 'Crime', 'Documentary', 'Drama', 'Family', 'Fantasy', 'Kids', 'Mystery', 'News', 'Reality', 'Romance', 'Sci-Fi', 'Soap', 'Talk', 'War & Politics', 'Western'],
           moods: ALL_PRESET_MOODS,
           episodeLengths: ['Under 20min', '20 to 45min', '45min+'],
         };
       case 'anime':
         return {
           title: 'Filters (Anime)',
-          genres: ['Action', 'Romance', 'Mystery', 'Isekai', 'Fantasy', 'Slice of Life', 'Horror', 'Sci-Fi', 'Sports', 'Comedy'],
+          genres: ['Action', 'Adventure', 'Comedy', 'Drama', 'Ecchi', 'Fantasy', 'Horror', 'Isekai', 'Magic', 'Mecha', 'Music', 'Mystery', 'Psychological', 'Romance', 'School', 'Sci-Fi', 'Slice of Life', 'Sports', 'Supernatural', 'Thriller'],
           moods: ALL_PRESET_MOODS,
           episodeLengths: ['Under 20min', '20 to 45min', '45min+'],
         };
       case 'game':
         return {
           title: 'Filters (Games)',
-          genres: ['Action', 'RPG', 'Mystery', 'Horror', 'Puzzle', 'Adventure', 'Strategy', 'Simulation', 'Fighting', 'Sports'],
+          genres: ['Action', 'Adventure', 'Arcade', 'Board Games', 'Card', 'Casual', 'Fighting', 'Horror', 'Indie', 'Massively Multiplayer', 'Open World', 'Platformer', 'Puzzle', 'Racing', 'RPG', 'Shooter', 'Simulation', 'Sports', 'Strategy', 'Survival'],
           moods: ALL_PRESET_MOODS,
           gameLengths: ['Under 5hrs', '5 to 15hrs', '15 to 30hrs', '30 to 60hrs', '60hrs+'],
           platforms: ['PC', 'PlayStation 5', 'Xbox Series X/S', 'Nintendo Switch'],
@@ -203,6 +230,33 @@ function DiscoverContent() {
       setList([...list, item]);
     }
   };
+
+  const clearFilters = () => {
+    setSearchQuery('');
+    setSelectedGenres([]);
+    setGenreMatchMode('any');
+    setSelectedMoods([]);
+    setMoodMatchMode('any');
+    setSelectedRating('Any');
+    setSelectedRuntime(null);
+    setReleaseYearMin(undefined);
+    setReleaseYearMax(undefined);
+    setLanguage('');
+    setCreatorQuery('');
+    setTagQuery('');
+    setMinVoteCount(undefined);
+    setOnlyWithPoster(false);
+    setEpisodeCountRange('');
+    setSelectedPlatform('');
+    setSelectedStatus('');
+  };
+
+  const activeFiltersCount = [
+    searchQuery, selectedGenres.length, selectedMoods.length, selectedRuntime,
+    selectedRating !== 'Any', releaseYearMin, releaseYearMax,
+    language, creatorQuery, tagQuery, minVoteCount, onlyWithPoster, episodeCountRange,
+    selectedPlatform, selectedStatus,
+  ].filter(Boolean).length;
 
   // Provider filters are applied on the server before results are paginated.
   // This local step only hides titles the user marked Not Interested.
@@ -260,12 +314,7 @@ function DiscoverContent() {
                 onClick={() => {
                   router.replace(`/discover?cat=${cat.id}`);
                   setHasMore(true);
-                  setSelectedGenres([]);
-                  setSelectedMoods([]);
-                  setSelectedRuntime(null);
-                  setMaxTimeMinutes(undefined);
-                  setSelectedPlatform('');
-                  setSelectedStatus('');
+                  clearFilters();
                 }}
                 className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-all ${
                   isActive
@@ -284,26 +333,12 @@ function DiscoverContent() {
       <main className="mx-auto w-full max-w-[1760px] px-4 sm:px-6 py-8 flex-1">
         <div className="grid grid-cols-1 md:grid-cols-4 lg:grid-cols-5 gap-8">
           {/* Left Column: Category Sidebar Filters */}
-          <aside className="md:col-span-1 border-r border-zinc-800/80 pr-6 space-y-6">
-            <h2 className="text-sm font-bold text-white tracking-tight">
-              {categoryFilters.title}
-            </h2>
-
-            <div className="space-y-2 pt-2 border-t border-zinc-800/60">
-              <h3 className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">AVAILABLE TIME LIMIT</h3>
-              <select
-                value={maxTimeMinutes ?? ''}
-                onChange={event => setMaxTimeMinutes(event.target.value ? Number(event.target.value) : undefined)}
-                className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-200"
-              >
-                <option value="">No limit</option>
-                <option value="30">Up to 30 minutes</option>
-                <option value="60">Up to 1 hour</option>
-                <option value="120">Up to 2 hours</option>
-                <option value="180">Up to 3 hours</option>
-                <option value="600">Up to 10 hours</option>
-              </select>
-              <p className="text-[10px] text-zinc-500">Uses episode length, movie runtime, or estimated game playtime. Unknown durations are excluded.</p>
+          <aside className="md:col-span-1 border-r border-zinc-800/80 pr-6 space-y-6 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto lg:pb-6">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-sm font-bold text-white tracking-tight">{categoryFilters.title}</h2>
+              <button type="button" onClick={clearFilters} className={`rounded-md border px-2 py-1 text-[10px] font-semibold transition-colors ${activeFiltersCount > 0 ? 'border-rose-800 bg-rose-950/40 text-rose-300 hover:bg-rose-900/60' : 'border-zinc-800 text-zinc-500 hover:text-zinc-300'}`}>
+                Reset filters{activeFiltersCount > 0 ? ` (${activeFiltersCount})` : ''}
+              </button>
             </div>
 
             {/* GENRE */}
@@ -330,6 +365,11 @@ function DiscoverContent() {
                   );
                 })}
               </div>
+              {selectedGenres.length > 1 && (
+                <div className="flex overflow-hidden rounded-lg border border-zinc-800 text-[10px] font-semibold">
+                  {(['any', 'all'] as const).map(mode => <button key={mode} type="button" onClick={() => setGenreMatchMode(mode)} className={`flex-1 px-2 py-1.5 ${genreMatchMode === mode ? 'bg-[#BE123C]/25 text-rose-100' : 'bg-zinc-900 text-zinc-500 hover:text-zinc-200'}`}>{mode === 'any' ? 'Match any' : 'Match all'}</button>)}
+                </div>
+              )}
             </div>
 
             {/* MOOD */}
@@ -357,8 +397,45 @@ function DiscoverContent() {
                     );
                   })}
                 </div>
+                {selectedMoods.length > 1 && (
+                  <div className="flex overflow-hidden rounded-lg border border-zinc-800 text-[10px] font-semibold">
+                    {(['any', 'all'] as const).map(mode => <button key={mode} type="button" onClick={() => setMoodMatchMode(mode)} className={`flex-1 px-2 py-1.5 ${moodMatchMode === mode ? 'bg-[#BE123C]/25 text-rose-100' : 'bg-zinc-900 text-zinc-500 hover:text-zinc-200'}`}>{mode === 'any' ? 'Match any' : 'Match all'}</button>)}
+                  </div>
+                )}
               </div>
             )}
+
+            <div className="space-y-2 pt-2 border-t border-zinc-800/60">
+              <h3 className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">Release window</h3>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="text-[10px] text-zinc-500">From
+                  <input type="number" min="1900" max="2100" placeholder="Any" value={releaseYearMin ?? ''} onChange={event => setReleaseYearMin(event.target.value ? Number(event.target.value) : undefined)} className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-200" />
+                </label>
+                <label className="text-[10px] text-zinc-500">To
+                  <input type="number" min="1900" max="2100" placeholder="Any" value={releaseYearMax ?? ''} onChange={event => setReleaseYearMax(event.target.value ? Number(event.target.value) : undefined)} className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-200" />
+                </label>
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {[
+                  ['Classic', 1900, 1989], ['90s', 1990, 1999], ['2000s', 2000, 2009], ['2010s', 2010, 2019], ['2020s', 2020, 2029],
+                ].map(([label, from, to]) => <button key={String(label)} type="button" onClick={() => { setReleaseYearMin(Number(from)); setReleaseYearMax(Number(to)); }} className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-1 text-[10px] text-zinc-400 hover:border-zinc-600 hover:text-white">{label}</button>)}
+              </div>
+            </div>
+
+            {activeCategory !== 'game' && (
+              <div className="space-y-2 pt-2 border-t border-zinc-800/60">
+                <h3 className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">Original language</h3>
+                <select value={language} onChange={event => setLanguage(event.target.value)} className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-200">
+                  <option value="">Any language</option><option value="en">English</option><option value="ja">Japanese</option><option value="ko">Korean</option><option value="es">Spanish</option><option value="fr">French</option><option value="de">German</option><option value="hi">Hindi</option>
+                </select>
+              </div>
+            )}
+
+            <div className="space-y-2 pt-2 border-t border-zinc-800/60">
+              <h3 className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">Credits & tags</h3>
+              <input value={creatorQuery} onChange={event => setCreatorQuery(event.target.value)} placeholder={activeCategory === 'game' ? 'Developer contains…' : 'Creator / studio contains…'} className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-200 placeholder:text-zinc-600" />
+              <input value={tagQuery} onChange={event => setTagQuery(event.target.value)} placeholder="Tag contains… (e.g. Isekai, Open World)" className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-200 placeholder:text-zinc-600" />
+            </div>
 
             {/* RUNTIME / EPISODE LENGTH / GAME LENGTH */}
             {activeCategory === 'movie' && categoryFilters.runtimeOptions && (
@@ -478,13 +555,44 @@ function DiscoverContent() {
                 ))}
               </div>
             </div>
+
+            {activeCategory !== 'anime' && (
+              <div className="space-y-2 pt-2 border-t border-zinc-800/60">
+                <h3 className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">Quality & availability</h3>
+                <label className="block text-[10px] text-zinc-500">Minimum ratings / votes
+                  <select value={minVoteCount ?? ''} onChange={event => setMinVoteCount(event.target.value ? Number(event.target.value) : undefined)} className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-200">
+                    <option value="">Any amount</option><option value="10">10+</option><option value="100">100+</option><option value="500">500+</option><option value="1000">1,000+</option><option value="10000">10,000+</option>
+                  </select>
+                </label>
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-300">
+                  <input type="checkbox" checked={onlyWithPoster} onChange={event => setOnlyWithPoster(event.target.checked)} className="h-3.5 w-3.5 accent-[#BE123C]" />
+                  Only titles with artwork
+                </label>
+              </div>
+            )}
+
+            {activeCategory === 'anime' && (
+              <div className="space-y-2 pt-2 border-t border-zinc-800/60">
+                <h3 className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">Episode count</h3>
+                <select value={episodeCountRange} onChange={event => setEpisodeCountRange(event.target.value)} className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-200">
+                  <option value="">Any length</option><option value="1-12">1–12 episodes</option><option value="13-26">13–26 episodes</option><option value="27-52">27–52 episodes</option><option value="53+">53+ episodes</option>
+                </select>
+              </div>
+            )}
+
+            {activeCategory === 'anime' && (
+              <label className="flex cursor-pointer items-center gap-2 border-t border-zinc-800/60 pt-4 text-xs text-zinc-300">
+                <input type="checkbox" checked={onlyWithPoster} onChange={event => setOnlyWithPoster(event.target.checked)} className="h-3.5 w-3.5 accent-[#BE123C]" />
+                Only titles with artwork
+              </label>
+            )}
           </aside>
 
           {/* Right Column: Results Header & 4-Column Poster Grid */}
           <section className="md:col-span-3 lg:col-span-4">
             <div className="flex items-center justify-between mb-6 pb-2 border-b border-zinc-800/60">
               <h3 className="text-sm font-bold text-white">
-                Showing {filteredMatches.length} loaded matches
+                Showing {filteredMatches.length} loaded matches{activeFiltersCount > 0 ? ` · ${activeFiltersCount} filters` : ''}
               </h3>
               <label className="flex items-center gap-1.5 text-xs text-zinc-400">
                 Sorted by
@@ -498,7 +606,7 @@ function DiscoverContent() {
             )}
 
             {isLoading ? (
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5 gap-5">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 2xl:grid-cols-7">
                 {[1, 2, 3, 4, 5, 6, 7, 8].map(n => (
                   <div
                     key={n}
@@ -538,16 +646,7 @@ function DiscoverContent() {
                   </button>
                 )}
                 <button
-                  onClick={() => {
-                    setSearchQuery('');
-                    setSelectedGenres([]);
-                    setSelectedMoods([]);
-                    setSelectedRating('Any');
-                    setSelectedRuntime(null);
-                    setMaxTimeMinutes(undefined);
-                    setSelectedPlatform('');
-                    setSelectedStatus('');
-                  }}
+                  onClick={clearFilters}
                   className="mt-3 text-xs text-rose-500 hover:underline"
                 >
                   Clear all filters
@@ -555,7 +654,7 @@ function DiscoverContent() {
               </div>
             ) : (
               <>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5 gap-5">
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 2xl:grid-cols-7">
                   {filteredMatches.map(item => (
                     <WatchtowrCard
                       key={item.id}

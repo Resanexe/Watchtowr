@@ -12,6 +12,16 @@ const MOOD_HINTS: Record<PresetMood, string[]> = {
   'Feel-Good / Uplifting': ['comedy', 'family', 'romance', 'animation', 'music', 'wholesome', 'feel good'],
   'Epic Adventure': ['adventure', 'fantasy', 'action', 'rpg', 'role playing', 'open world'],
   'Emotional / Tearjerker': ['romance', 'drama', 'family', 'animation', 'emotional', 'visual novel'],
+  'Laugh-Out-Loud': ['comedy', 'parody', 'satire', 'stand up', 'funny'],
+  'Romantic Escape': ['romance', 'dating sim', 'otome', 'romantic'],
+  'Suspense & Mystery': ['mystery', 'thriller', 'crime', 'detective', 'suspense'],
+  'Spooky / Supernatural': ['horror', 'supernatural', 'vampire', 'ghost', 'zombie', 'occult'],
+  'Family Night': ['family', 'kids', 'animation', 'educational', 'cartoon'],
+  'Underdog & Inspiring': ['sports', 'biography', 'music', 'school', 'inspirational'],
+  'Competitive & Sporty': ['sports', 'racing', 'fighting', 'competitive', 'esports'],
+  'Creative & Relaxing': ['simulation', 'building', 'city building', 'farming', 'crafting', 'casual'],
+  'Crime & Heist': ['crime', 'heist', 'mafia', 'gangster', 'detective'],
+  'Historical & Grand': ['history', 'war', 'politics', 'period', 'historical'],
 };
 
 export function deriveMoods(genresAndTags: string[]): PresetMood[] {

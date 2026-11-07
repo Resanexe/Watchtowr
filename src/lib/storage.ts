@@ -314,6 +314,43 @@ export function addFeedbackSignal(
   return feedback;
 }
 
+/**
+ * Like and Dislike are a single preference: selecting one clears the other;
+ * selecting the active one again removes it. Unlike Not Interested, these
+ * signals keep the title visible and only influence related recommendations.
+ */
+export function togglePreferenceSignal(
+  mediaId: string,
+  category: MediaCategory,
+  type: 'liked' | 'disliked',
+  reasonGenres: string[],
+  title?: string,
+  posterUrl?: string,
+): UserFeedback[] {
+  if (!isClient) return [];
+  const existing = getStoredFeedback();
+  const isActive = existing.some(signal => signal.mediaId === mediaId && signal.type === type);
+  const feedback = existing.filter(signal =>
+    signal.mediaId !== mediaId || (signal.type !== 'liked' && signal.type !== 'disliked')
+  );
+
+  if (!isActive) {
+    feedback.push({
+      mediaId,
+      category,
+      type,
+      reasonGenres,
+      title,
+      posterUrl,
+      createdAt: new Date().toISOString(),
+    });
+  }
+
+  localStorage.setItem(FEEDBACK_KEY, JSON.stringify(feedback));
+  notifyStorageChange(FEEDBACK_KEY);
+  return feedback;
+}
+
 // PRD FR-022: Reset recommendation history
 export function resetRecommendationHistory(): void {
   if (!isClient) return;

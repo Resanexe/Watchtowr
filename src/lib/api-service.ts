@@ -1,10 +1,16 @@
-import { CatalogSection, FilterState, MediaCategory, MediaItem } from '@/types';
+import { CatalogSection, EpisodePage, FilterState, MediaCategory, MediaItem } from '@/types';
 
 export interface CategoryFeed {
   picksForYou: MediaItem[];
   trendingNow: MediaItem[];
   topRated: MediaItem[];
   recentlyAdded: MediaItem[];
+  hiddenGems: MediaItem[];
+  quickPicks: MediaItem[];
+  newUpcoming: MediaItem[];
+  oneSeasonBinge: MediaItem[];
+  animatedMovies: MediaItem[];
+  animatedTVShows: MediaItem[];
   isFallback?: boolean;
 }
 
@@ -65,10 +71,21 @@ export function buildDiscoverUrl(
   const params = new URLSearchParams({ mode: 'discover', category });
   if (filters.searchQuery) params.set('q', filters.searchQuery);
   if (filters.genres.length) params.set('genres', filters.genres.join(','));
+  if (filters.excludedGenres?.length) params.set('excludedGenres', filters.excludedGenres.join(','));
+  if (filters.genreMatchMode === 'all') params.set('genreMatchMode', 'all');
   if (filters.moods?.length) params.set('moods', filters.moods.join(','));
+  if (filters.moodMatchMode === 'all') params.set('moodMatchMode', 'all');
   if (filters.minRating > 0) params.set('minRating', String(filters.minRating));
+  if (filters.maxRating < 5) params.set('maxRating', String(filters.maxRating));
   if (filters.releaseYearMin !== undefined) params.set('releaseYearMin', String(filters.releaseYearMin));
   if (filters.releaseYearMax !== undefined) params.set('releaseYearMax', String(filters.releaseYearMax));
+  if (filters.language) params.set('language', filters.language);
+  if (filters.creatorQuery) params.set('creator', filters.creatorQuery);
+  if (filters.tagQuery) params.set('tag', filters.tagQuery);
+  if (filters.minVoteCount !== undefined) params.set('minVoteCount', String(filters.minVoteCount));
+  if (filters.onlyWithPoster) params.set('onlyWithPoster', 'true');
+  if (filters.episodeCountMin !== undefined) params.set('episodeCountMin', String(filters.episodeCountMin));
+  if (filters.episodeCountMax !== undefined) params.set('episodeCountMax', String(filters.episodeCountMax));
   if (filters.maxTimeMinutes !== undefined) params.set('maxTimeMinutes', String(filters.maxTimeMinutes));
   if (filters.runtimeMinMinutes !== undefined) params.set('runtimeMinMinutes', String(filters.runtimeMinMinutes));
   if (filters.runtimeMaxMinutes !== undefined) params.set('runtimeMaxMinutes', String(filters.runtimeMaxMinutes));
@@ -89,4 +106,10 @@ export function fetchLiveDiscover(
 
 export function fetchLiveDetails(id: string): Promise<MediaItem | null> {
   return requestJSON<MediaItem | null>(`/api/catalog?mode=detail&id=${encodeURIComponent(id)}`);
+}
+
+export function fetchTitleEpisodes(id: string, season?: number): Promise<EpisodePage | null> {
+  const params = new URLSearchParams({ mode: 'episodes', id });
+  if (season !== undefined) params.set('season', String(season));
+  return requestJSON<EpisodePage | null>(`/api/catalog?${params.toString()}`);
 }

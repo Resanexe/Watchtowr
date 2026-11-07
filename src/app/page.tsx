@@ -8,8 +8,8 @@ import { Navbar } from '@/components/Navbar';
 import { Footer } from '@/components/Footer';
 import { WatchtowrCard } from '@/components/WatchtowrCard';
 import { CategoryFeed, fetchLiveCategoryFeed } from '@/lib/api-service';
-import { MediaCategory, MediaItem, FeedbackType } from '@/types';
-import { scoreAndRankRecommendations } from '@/lib/recommendation-engine';
+import { CatalogSection, MediaCategory, MediaItem, FeedbackType } from '@/types';
+import { genreMatches, scoreAndRankRecommendations } from '@/lib/recommendation-engine';
 import { useHydrated } from '@/lib/use-hydrated';
 import { useStoredValue } from '@/lib/use-stored-value';
 import {
@@ -38,6 +38,7 @@ export default function HomePage() {
   const reviews = useStoredValue(STORAGE_KEYS.reviews, EMPTY_REVIEWS);
   const feedback = useStoredValue(STORAGE_KEYS.feedback, EMPTY_FEEDBACK);
   const [feeds, setFeeds] = useState<Partial<Record<MediaCategory, CategoryFeed>>>({});
+  const [failedPosterIds, setFailedPosterIds] = useState<Set<string>>(() => new Set());
   const isLoading = !loadedFeeds;
 
   // Load each provider once so For You can rank every category in one feed.
@@ -66,7 +67,7 @@ export default function HomePage() {
       ? ['movie', 'tv', 'anime', 'game']
       : [activeCategory];
     const selectedFeeds = categories.map(category => feeds[category]).filter((value): value is CategoryFeed => Boolean(value));
-    const collect = (key: keyof Pick<CategoryFeed, 'picksForYou' | 'trendingNow' | 'topRated' | 'recentlyAdded'>) => {
+    const collect = (key: Exclude<keyof CategoryFeed, 'isFallback'>) => {
       const lists = selectedFeeds.map(categoryFeed => categoryFeed[key]);
       const mixed: MediaItem[] = [];
       for (let index = 0; index < Math.max(0, ...lists.map(list => list.length)); index += 1) {
@@ -84,6 +85,14 @@ export default function HomePage() {
       recentlyAdded: collect('recentlyAdded').sort((a, b) =>
         (b.releaseDate || `${b.releaseYear}-01-01`).localeCompare(a.releaseDate || `${a.releaseYear}-01-01`)
       ),
+      hiddenGems: collect('hiddenGems'),
+      quickPicks: collect('quickPicks'),
+      newUpcoming: collect('newUpcoming').sort((a, b) =>
+        (b.releaseDate || `${b.releaseYear}-01-01`).localeCompare(a.releaseDate || `${a.releaseYear}-01-01`)
+      ),
+      oneSeasonBinge: collect('oneSeasonBinge'),
+      animatedMovies: collect('animatedMovies'),
+      animatedTVShows: collect('animatedTVShows'),
       isFallback: selectedFeeds.some(categoryFeed => categoryFeed.isFallback),
     };
   }, [activeCategory, feeds]);
@@ -111,6 +120,29 @@ export default function HomePage() {
     }
     return diversified;
   }, [activeCategory, feeds, preferences, myList, reviews, feedback]);
+
+  const becauseGenre = useMemo(() => {
+    if (preferences.preferredGenres[0]) return preferences.preferredGenres[0];
+    const counts = new Map<string, number>();
+    reviews.filter(review => review.rating >= 4).forEach(review =>
+      (review.genres || []).forEach(genre => counts.set(genre, (counts.get(genre) || 0) + 1))
+    );
+    return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+  }, [preferences.preferredGenres, reviews]);
+
+  const becauseYouLikeItems = useMemo(() => {
+    if (!becauseGenre) return [];
+    return rankedItems.filter(item => genreMatches(becauseGenre, [...item.genres, ...(item.genreTags || [])]));
+  }, [becauseGenre, rankedItems]);
+
+  const freshDiscoveryItems = useMemo(() => {
+    const seenIds = new Set([
+      ...myList.map(item => item.mediaId),
+      ...reviews.map(review => review.mediaId),
+      ...feedback.map(item => item.mediaId),
+    ]);
+    return rankedItems.filter(item => !seenIds.has(item.id));
+  }, [feedback, myList, rankedItems, reviews]);
 
   const handleFeedback = (mediaId: string, type: FeedbackType, genres: string[], title: string, posterUrl: string) => {
     const item = [...feed.picksForYou, ...feed.trendingNow, ...feed.topRated, ...feed.recentlyAdded]
@@ -144,7 +176,13 @@ export default function HomePage() {
 
   const filterBySearch = (items: MediaItem[]) => {
     const excludedIds = new Set(feedback.filter(signal => signal.type === 'not_interested').map(signal => signal.mediaId));
-    const visible = items.filter(item => !excludedIds.has(item.id));
+    const visible = items.filter(item =>
+      !excludedIds.has(item.id)
+      && !failedPosterIds.has(item.id)
+      && !item.posterIsPlaceholder
+      && typeof item.posterUrl === 'string'
+      && item.posterUrl.trim().length > 0
+    );
     if (!searchQuery.trim()) return visible;
     const q = searchQuery.toLowerCase();
     return visible.filter(
@@ -158,11 +196,11 @@ export default function HomePage() {
 
     if (isLoading) {
       return (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
-          {[1, 2, 3, 4, 5, 6].map(n => (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-7 2xl:grid-cols-8">
+          {[1, 2, 3, 4, 5, 6, 7, 8].map(n => (
             <div
               key={n}
-              className="mx-auto w-full max-w-[210px] rounded-2xl bg-[#13161F]/80 p-2.5 border border-zinc-800/40 animate-pulse h-64 flex flex-col justify-between"
+              className="mx-auto w-full max-w-[175px] rounded-2xl bg-[#13161F]/80 p-2 border border-zinc-800/40 animate-pulse h-56 flex flex-col justify-between"
             >
               <div className="aspect-[2/3] w-full rounded-xl bg-zinc-800/60" />
               <div className="space-y-1.5 mt-2">
@@ -186,11 +224,38 @@ export default function HomePage() {
     }
 
     return (
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
-        {filtered.slice(0, 6).map(item => (
-          <WatchtowrCard key={item.id} item={item} variant="home" onFeedback={handleFeedback} />
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-7 2xl:grid-cols-8">
+        {filtered.slice(0, 8).map(item => (
+          <WatchtowrCard
+            key={item.id}
+            item={item}
+            variant="home"
+            onFeedback={handleFeedback}
+            onPosterError={id => setFailedPosterIds(current => {
+              if (current.has(id)) return current;
+              const next = new Set(current);
+              next.add(id);
+              return next;
+            })}
+          />
         ))}
       </div>
+    );
+  };
+
+  const renderShelf = (section: CatalogSection, title: string, items: MediaItem[], subtitle?: string) => {
+    if (!isLoading && filterBySearch(items).length === 0) return null;
+    return (
+      <section key={section}>
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <h2 className="truncate text-lg font-bold tracking-tight text-white">{title}</h2>
+            {subtitle && <span className="hidden rounded-full border border-zinc-800 bg-zinc-900 px-2.5 py-0.5 text-[10px] font-semibold text-zinc-300 sm:inline">{subtitle}</span>}
+          </div>
+          <Link href={`/collection?section=${section}&category=${activeCategory}`} className="shrink-0 text-xs font-medium text-rose-500 transition-colors hover:text-rose-400">See All</Link>
+        </div>
+        {renderCardGrid(items)}
+      </section>
     );
   };
 
@@ -295,76 +360,18 @@ export default function HomePage() {
 
         {/* Catalog Rows Container */}
         <div className="mx-auto max-w-[1760px] px-4 sm:px-6 py-10 space-y-12">
-          {/* Section 1: Picks for You */}
-          <section>
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-2.5">
-                <h2 className="text-lg font-bold text-white tracking-tight">{activeCategory === 'all' ? 'For You' : 'Picks for You'}</h2>
-                <span className="rounded-full bg-zinc-900 border border-zinc-800 px-2.5 py-0.5 text-[10px] font-semibold text-zinc-300">
-                  Personalized mix
-                </span>
-              </div>
-              <Link
-                href={`/collection?section=picks&category=${activeCategory}`}
-                className="text-xs text-rose-500 hover:text-rose-400 font-medium transition-colors"
-              >
-                See All
-              </Link>
-            </div>
-            {renderCardGrid(rankedItems.slice(0, 12))}
-          </section>
-
-          {/* Section 2: Trending Now */}
-          <section>
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-2.5">
-                <h2 className="text-lg font-bold text-white tracking-tight">Trending Now</h2>
-                <span className="rounded-full bg-rose-950/40 border border-rose-800/60 px-2.5 py-0.5 text-[10px] font-semibold text-rose-400">
-                  Live Trending
-                </span>
-              </div>
-              <Link
-                href={`/collection?section=trending&category=${activeCategory}`}
-                className="text-xs text-rose-500 hover:text-rose-400 font-medium transition-colors"
-              >
-                See All
-              </Link>
-            </div>
-            {renderCardGrid(feed.trendingNow)}
-          </section>
-
-          {/* Section 3: Top Rated */}
-          <section>
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-2.5">
-                <h2 className="text-lg font-bold text-white tracking-tight">Top Rated</h2>
-                <span className="rounded-full bg-zinc-900 border border-zinc-800 px-2.5 py-0.5 text-[10px] font-semibold text-zinc-300">
-                  Critical Acclaim
-                </span>
-              </div>
-              <Link
-                href={`/collection?section=top-rated&category=${activeCategory}`}
-                className="text-xs text-rose-500 hover:text-rose-400 font-medium transition-colors"
-              >
-                See All
-              </Link>
-            </div>
-            {renderCardGrid(feed.topRated)}
-          </section>
-
-          {/* Section 4: Recently Added */}
-          <section>
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-bold text-white tracking-tight">Recently Added</h2>
-              <Link
-                href={`/collection?section=recently-added&category=${activeCategory}`}
-                className="text-xs text-rose-500 hover:text-rose-400 font-medium transition-colors"
-              >
-                See All
-              </Link>
-            </div>
-            {renderCardGrid(feed.recentlyAdded)}
-          </section>
+          {renderShelf('picks', activeCategory === 'all' ? 'For You' : 'Picks for You', rankedItems, 'Personalized mix')}
+          {renderShelf('trending', 'Trending Now', feed.trendingNow, 'Live trending')}
+          {renderShelf('top-rated', 'Top Rated', feed.topRated, 'Critical acclaim')}
+          {renderShelf('recently-added', 'Recently Added', feed.recentlyAdded)}
+          {renderShelf('hidden-gems', 'Hidden Gems', feed.hiddenGems, 'High-rated, less-seen')}
+          {renderShelf('quick-picks', 'Quick Picks', feed.quickPicks, 'Short on time')}
+          {renderShelf('new-upcoming', 'New & Upcoming', feed.newUpcoming)}
+          {renderShelf('because-you-like', `Because You Like ${becauseGenre || 'Your Favorites'}`, becauseYouLikeItems)}
+          {renderShelf('fresh-discoveries', 'Fresh Discoveries', freshDiscoveryItems, 'New to your lists')}
+          {renderShelf('one-season-binge', 'One-Season Binge', feed.oneSeasonBinge)}
+          {activeCategory === 'movie' && renderShelf('animated-movies', 'Animated Movies', feed.animatedMovies, 'All animation films')}
+          {activeCategory === 'tv' && renderShelf('animated-tv', 'Animated TV Shows', feed.animatedTVShows, 'All animated series')}
         </div>
       </main>
 

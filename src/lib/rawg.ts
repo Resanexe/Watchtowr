@@ -13,6 +13,7 @@ interface RAWGGame {
   released?: string;
   rating?: number;
   ratings_count?: number;
+  added?: number;
   genres?: Array<{ name: string }>;
   tags?: Array<{ name: string }>;
   platforms?: Array<{ platform?: { name?: string } }>;
@@ -37,11 +38,13 @@ function formatRAWGGame(g: RAWGGame): MediaItem {
     title: g.name,
     synopsis: g.description_raw || 'No synopsis available.',
     posterUrl: g.background_image || 'https://images.unsplash.com/photo-1550745165-9bc0b252726f?auto=format&fit=crop&w=600&q=80',
+    posterIsPlaceholder: !g.background_image,
     bannerUrl: g.background_image_additional || g.background_image,
     releaseDate: g.released,
     releaseYear: year,
     externalRating: ratingOutOfFive,
     externalVoteCount: g.ratings_count,
+    externalPopularity: g.added,
     genres,
     genreTags,
     moods: deriveMoods([...genres, ...genreTags]),

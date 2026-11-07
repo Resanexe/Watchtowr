@@ -1,10 +1,11 @@
 import 'server-only';
-import { CatalogSection, FilterState, MediaCategory, MediaItem } from '@/types';
+import { CatalogSection, EpisodeInfo, EpisodePage, FilterState, MediaCategory, MediaItem, SeasonInfo } from '@/types';
 import { filterCatalog, calculateTitleTimeMinutes, compareOptionalDurations } from '@/lib/recommendation-engine';
 import { WATCHTOWR_CATALOG } from '@/lib/mock-data';
 import {
   fetchTrendingMovies, fetchTopRatedMovies, fetchRecentlyAddedMovies, fetchTrendingTV, fetchTopRatedTV, fetchRecentlyAddedTV,
-  fetchTMDBDetails, fetchTrendingMoviesPage, fetchTrendingTVPage,
+  fetchTMDBDetails, fetchTMDBSeasonEpisodes, fetchTrendingMoviesPage, fetchTrendingTVPage,
+  fetchAnimatedMovies, fetchAnimatedTVShows, isAnimationTitle,
   searchTMDBMovies, searchTMDBTV,
 } from '@/lib/tmdb';
 import type { TMDBRuntimeBounds } from '@/lib/tmdb-query';
@@ -17,26 +18,110 @@ function fallbackItems(category: MediaCategory): MediaItem[] {
   return WATCHTOWR_CATALOG.filter(item => item.category === category);
 }
 
+function excludeAnimation(category: MediaCategory, items: MediaItem[]): MediaItem[] {
+  return category === 'movie' || category === 'tv'
+    ? items.filter(item => !isAnimationTitle(item))
+    : items;
+}
+
 function tmdbRuntimeBounds(filters?: FilterState): TMDBRuntimeBounds | undefined {
-  if (!filters || (filters.runtimeMinMinutes === undefined && filters.runtimeMaxMinutes === undefined && !filters.maxTimeMinutes)) {
+  if (!filters) {
     return undefined;
   }
+
+  const genreIds = filters.genres
+    .map(genre => TMDB_GENRE_IDS[filters.category === 'tv' ? 'tv' : 'movie'][genre])
+    .filter((id): id is number => id !== undefined);
+  const statusIds = filters.category === 'tv' && filters.seriesStatus
+    ? TMDB_TV_STATUS_IDS[filters.seriesStatus]
+    : undefined;
   const mins = [filters.runtimeMinMinutes].filter((value): value is number => value !== undefined);
   const maxes = [filters.runtimeMaxMinutes, filters.maxTimeMinutes]
     .filter((value): value is number => value !== undefined && value > 0);
+
+  if (
+    !mins.length && !maxes.length && !genreIds.length && !statusIds?.length
+    && !filters.minRating && filters.maxRating >= 5 && !filters.releaseYearMin
+    && !filters.releaseYearMax && !filters.language && !filters.minVoteCount
+  ) {
+    return undefined;
+  }
+
   return {
     min: mins.length ? Math.max(...mins) : undefined,
     max: maxes.length ? Math.min(...maxes) : undefined,
+    genreIds,
+    genreMatchMode: filters.genreMatchMode,
+    statusIds,
+    minRating: filters.minRating ? filters.minRating * 2 : undefined,
+    maxRating: filters.maxRating < 5 ? filters.maxRating * 2 : undefined,
+    releaseYearMin: filters.releaseYearMin,
+    releaseYearMax: filters.releaseYearMax,
+    language: filters.language,
+    minVoteCount: filters.minVoteCount,
   };
 }
 
+const TMDB_GENRE_IDS: Record<'movie' | 'tv', Record<string, number>> = {
+  movie: {
+    Action: 28,
+    Adventure: 12,
+    Animation: 16,
+    Comedy: 35,
+    Crime: 80,
+    Documentary: 99,
+    Drama: 18,
+    Family: 10751,
+    Fantasy: 14,
+    History: 36,
+    Horror: 27,
+    Music: 10402,
+    Mystery: 9648,
+    Romance: 10749,
+    Thriller: 53,
+    'Sci-Fi': 878,
+    War: 10752,
+    Western: 37,
+  },
+  tv: {
+    'Action & Adventure': 10759,
+    Animation: 16,
+    Comedy: 35,
+    Crime: 80,
+    Documentary: 99,
+    Drama: 18,
+    Family: 10751,
+    Fantasy: 10765,
+    Kids: 10762,
+    Mystery: 9648,
+    News: 10763,
+    Reality: 10764,
+    Romance: 10749,
+    'Sci-Fi': 10765,
+    Soap: 10766,
+    Talk: 10767,
+    'War & Politics': 10768,
+    Western: 37,
+  },
+};
+
+// TMDB TV discover status ids: Returning Series, Planned, In Production,
+// Ended, Canceled, and Pilot respectively. The UI groups them by intent.
+const TMDB_TV_STATUS_IDS: Record<string, number[]> = {
+  Completed: [3, 4],
+  Ongoing: [0, 2],
+  Upcoming: [1, 5],
+};
+
 async function getProviderItems(category: MediaCategory, page: number, filters?: FilterState): Promise<MediaItem[]> {
+  let items: MediaItem[];
   switch (category) {
-    case 'movie': return fetchTrendingMovies(page, 24, tmdbRuntimeBounds(filters));
-    case 'tv': return fetchTrendingTV(page, 24, tmdbRuntimeBounds(filters));
-    case 'anime': return fetchTrendingAnime(page, 24);
-    case 'game': return fetchTrendingGames(page, 24);
+    case 'movie': items = await fetchTrendingMovies(page, 24, tmdbRuntimeBounds(filters)); break;
+    case 'tv': items = await fetchTrendingTV(page, 24, tmdbRuntimeBounds(filters)); break;
+    case 'anime': items = await fetchTrendingAnime(page, 24); break;
+    case 'game': items = await fetchTrendingGames(page, 24); break;
   }
+  return excludeAnimation(category, items);
 }
 
 async function getSearchProviderPage(category: MediaCategory, page: number, filters: FilterState) {
@@ -152,7 +237,15 @@ export async function searchCatalog(
   let pagesScanned = 0;
   const tmdbDurationFilter = category === 'movie' || category === 'tv';
   const localFilters = tmdbDurationFilter
-    ? { ...filters, maxTimeMinutes: undefined, runtimeMinMinutes: undefined, runtimeMaxMinutes: undefined }
+    ? {
+      ...filters,
+      maxTimeMinutes: undefined,
+      runtimeMinMinutes: undefined,
+      runtimeMaxMinutes: undefined,
+      // TMDB's list payload does not include status, but the discover request
+      // above applies it at the source before this local pass.
+      seriesStatus: undefined,
+    }
     : filters;
 
   if (fallbackOffset !== undefined) {
@@ -190,7 +283,7 @@ export async function searchCatalog(
 
     for (let index = offset; index < providerItems.length; index += 1) {
       const item = providerItems[index];
-      if (filterCatalog([item], localFilters, []).length > 0) matches.push(item);
+      if (!(tmdbDurationFilter && isAnimationTitle(item)) && filterCatalog([item], localFilters, []).length > 0) matches.push(item);
 
       if (matches.length >= DISCOVER_PAGE_SIZE) {
         const nextOffset = index + 1;
@@ -233,23 +326,88 @@ export async function getCatalog(category: MediaCategory, page = 1) {
   return { items: fallbackItems(category), isFallback: true };
 }
 
+function uniqueItems(items: MediaItem[]): MediaItem[] {
+  return [...new Map(items.map(item => [item.id, item])).values()];
+}
+
+function isRecentOrUpcoming(item: MediaItem): boolean {
+  if (item.seriesStatus === 'Upcoming') return true;
+  const rawDate = item.releaseDate || (item.releaseYear ? `${item.releaseYear}-01-01` : '');
+  if (!rawDate) return false;
+  const timestamp = Date.parse(rawDate);
+  if (!Number.isFinite(timestamp)) return false;
+  return timestamp >= Date.now() - 365 * 24 * 60 * 60 * 1000;
+}
+
+async function fetchQuickPickItems(category: MediaCategory, page: number): Promise<{ items: MediaItem[]; hasMore: boolean }> {
+  let items: MediaItem[];
+  switch (category) {
+    case 'movie':
+      // TMDB applies this runtime constraint at the source; list payloads omit the actual runtime.
+      items = excludeAnimation(category, await fetchTrendingMovies(page, 24, { max: 120 }));
+      return { items, hasMore: items.length >= 20 };
+    case 'tv':
+      // TMDB applies this per-episode runtime constraint at the source.
+      items = excludeAnimation(category, await fetchTrendingTV(page, 24, { max: 30 }));
+      return { items, hasMore: items.length >= 20 };
+    case 'anime':
+      items = await fetchTrendingAnime(page, 24);
+      return { items: items.filter(item => item.runtimeMinutes !== undefined && item.runtimeMinutes <= 30), hasMore: items.length >= 24 };
+    case 'game':
+      items = await fetchTrendingGames(page, 24);
+      return { items: items.filter(item => item.gamePlaytimeHours !== undefined && item.gamePlaytimeHours <= 10), hasMore: items.length >= 24 };
+  }
+  return { items: [], hasMore: false };
+}
+
+async function fetchOneSeasonItems(category: MediaCategory, candidates: MediaItem[]): Promise<MediaItem[]> {
+  if (category === 'anime') {
+    return candidates.filter(item => item.seriesStatus === 'Completed' && item.episodeCount !== undefined && item.episodeCount <= 13);
+  }
+  if (category !== 'tv') return [];
+
+  const details = await Promise.all(candidates.slice(0, 4).map(item => fetchTMDBDetails(item.externalId, true)));
+  return details.filter((item): item is MediaItem => Boolean(
+    item && item.seriesStatus === 'Completed' && item.seasonCount === 1
+  ));
+}
+
+function getHiddenGems(candidates: MediaItem[], allowUnrankedSamples = false): MediaItem[] {
+  return candidates
+    .filter(item => (item.externalPopularity !== undefined || allowUnrankedSamples) && item.externalRating >= (allowUnrankedSamples ? 4 : 3.5))
+    .sort((a, b) => (a.externalPopularity || 0) - (b.externalPopularity || 0) || b.externalRating - a.externalRating)
+    .slice(0, 24);
+}
+
 export async function getCategoryFeed(category: MediaCategory) {
   let trending: MediaItem[] = [];
   let top: MediaItem[] = [];
   let recent: MediaItem[] = [];
+  let quickPicks: MediaItem[] = [];
+  let oneSeasonBinge: MediaItem[] = [];
 
   switch (category) {
     case 'movie':
-      [trending, top, recent] = await Promise.all([fetchTrendingMovies(1, 24), fetchTopRatedMovies(1, 24), fetchRecentlyAddedMovies(1, 24)]);
+      [trending, top, recent, quickPicks] = await Promise.all([
+        getProviderItems('movie', 1), fetchTopRatedItems('movie', 1), fetchRecentlyAddedItems('movie', 1),
+        fetchQuickPickItems(category, 1).then(result => result.items),
+      ]);
       break;
     case 'tv':
-      [trending, top, recent] = await Promise.all([fetchTrendingTV(1, 24), fetchTopRatedTV(1, 24), fetchRecentlyAddedTV(1, 24)]);
+      [trending, top, recent, quickPicks] = await Promise.all([
+        getProviderItems('tv', 1), fetchTopRatedItems('tv', 1), fetchRecentlyAddedItems('tv', 1),
+        fetchQuickPickItems(category, 1).then(result => result.items),
+      ]);
+      oneSeasonBinge = await fetchOneSeasonItems(category, uniqueItems([...trending, ...top]));
       break;
     case 'anime':
       [trending, top, recent] = await Promise.all([fetchTrendingAnime(1, 24), fetchTopRatedAnime(1, 24), fetchRecentlyAddedAnime(1, 24)]);
+      quickPicks = trending.filter(item => item.runtimeMinutes !== undefined && item.runtimeMinutes <= 30);
+      oneSeasonBinge = await fetchOneSeasonItems(category, uniqueItems([...trending, ...top]));
       break;
     case 'game':
       [trending, top, recent] = await Promise.all([fetchTrendingGames(1, 24), fetchTopRatedGames(1, 24), fetchRecentlyAddedGames(1, 24)]);
+      quickPicks = trending.filter(item => item.gamePlaytimeHours !== undefined && item.gamePlaytimeHours <= 10);
       break;
   }
 
@@ -258,6 +416,14 @@ export async function getCategoryFeed(category: MediaCategory) {
     trending = fallbackItems(category);
     top = trending;
     recent = trending;
+    quickPicks = trending.filter(item =>
+      (item.category === 'movie' && item.runtimeMinutes !== undefined && item.runtimeMinutes <= 120)
+      || ((item.category === 'tv' || item.category === 'anime') && item.runtimeMinutes !== undefined && item.runtimeMinutes <= 30)
+      || (item.category === 'game' && item.gamePlaytimeHours !== undefined && item.gamePlaytimeHours <= 10)
+    );
+    oneSeasonBinge = category === 'anime'
+      ? trending.filter(item => item.seriesStatus === 'Completed' && item.episodeCount !== undefined && item.episodeCount <= 13)
+      : [];
   }
   const unique = (items: MediaItem[]) => [...new Map(items.map(item => [item.id, item])).values()];
   trending = unique(trending);
@@ -271,6 +437,16 @@ export async function getCategoryFeed(category: MediaCategory) {
     recentlyAdded: [...recent].sort((a, b) =>
       (b.releaseDate || `${b.releaseYear}-01-01`).localeCompare(a.releaseDate || `${a.releaseYear}-01-01`)
     ),
+    hiddenGems: isFallback
+      ? getHiddenGems(uniqueItems([...top, ...trending, ...recent]), true)
+      : getHiddenGems(uniqueItems([...top, ...trending, ...recent])),
+    quickPicks: uniqueItems(quickPicks),
+    newUpcoming: uniqueItems([...recent, ...trending].filter(isRecentOrUpcoming)).sort((a, b) =>
+      (b.releaseDate || `${b.releaseYear}-01-01`).localeCompare(a.releaseDate || `${a.releaseYear}-01-01`)
+    ),
+    oneSeasonBinge: uniqueItems(oneSeasonBinge),
+    animatedMovies: category === 'movie' ? await fetchAnimatedMovies(1, 24) : [],
+    animatedTVShows: category === 'tv' ? (await fetchAnimatedTVShows(1, 24)).items : [],
     isFallback,
   };
 }
@@ -284,8 +460,8 @@ export interface HomepageSectionPage {
 
 async function fetchTopRatedItems(category: MediaCategory, page: number): Promise<MediaItem[]> {
   switch (category) {
-    case 'movie': return fetchTopRatedMovies(page, 24);
-    case 'tv': return fetchTopRatedTV(page, 24);
+    case 'movie': return excludeAnimation(category, await fetchTopRatedMovies(page, 24));
+    case 'tv': return excludeAnimation(category, await fetchTopRatedTV(page, 24));
     case 'anime': return fetchTopRatedAnime(page, 24);
     case 'game': return fetchTopRatedGames(page, 24);
   }
@@ -293,8 +469,8 @@ async function fetchTopRatedItems(category: MediaCategory, page: number): Promis
 
 async function fetchRecentlyAddedItems(category: MediaCategory, page: number): Promise<MediaItem[]> {
   switch (category) {
-    case 'movie': return fetchRecentlyAddedMovies(page, 24);
-    case 'tv': return fetchRecentlyAddedTV(page, 24);
+    case 'movie': return excludeAnimation(category, await fetchRecentlyAddedMovies(page, 24));
+    case 'tv': return excludeAnimation(category, await fetchRecentlyAddedTV(page, 24));
     case 'anime': return fetchRecentlyAddedAnime(page, 24);
     case 'game': return fetchRecentlyAddedGames(page, 24);
   }
@@ -305,16 +481,50 @@ async function getCategorySectionPage(
   section: CatalogSection,
   page: number,
 ): Promise<HomepageSectionPage> {
+  if (section === 'animated-movies' || section === 'animated-tv') {
+    const isMovieSection = section === 'animated-movies';
+    if (category !== (isMovieSection ? 'movie' : 'tv')) return { items: [], hasMore: false, page, isFallback: false };
+    if (isMovieSection) {
+      const items = await fetchAnimatedMovies(page, 20);
+      return { items, hasMore: items.length >= 20, page, isFallback: false };
+    }
+    const result = await fetchAnimatedTVShows(page, 20);
+    return { ...result, page, isFallback: false };
+  }
   const providerPageSize = category === 'movie' || category === 'tv' ? 20 : 24;
   let items: MediaItem[];
   let hasMore = false;
 
-  if (section === 'picks') {
+  if (section === 'picks' || section === 'because-you-like' || section === 'fresh-discoveries') {
     const [trending, topRated] = await Promise.all([
       getProviderItems(category, page),
       fetchTopRatedItems(category, page),
     ]);
     items = [...new Map([...trending, ...topRated].map(item => [item.id, item])).values()];
+    hasMore = trending.length >= providerPageSize || topRated.length >= providerPageSize;
+  } else if (section === 'hidden-gems') {
+    const [trending, topRated, recent] = await Promise.all([
+      getProviderItems(category, page),
+      fetchTopRatedItems(category, page),
+      fetchRecentlyAddedItems(category, page),
+    ]);
+    items = getHiddenGems(uniqueItems([...trending, ...topRated, ...recent]));
+    hasMore = [trending, topRated, recent].some(batch => batch.length >= providerPageSize);
+  } else if (section === 'quick-picks') {
+    const quickPage = await fetchQuickPickItems(category, page);
+    items = quickPage.items;
+    hasMore = quickPage.hasMore;
+  } else if (section === 'new-upcoming') {
+    const [recent, trending] = await Promise.all([
+      fetchRecentlyAddedItems(category, page),
+      getProviderItems(category, page),
+    ]);
+    items = uniqueItems([...recent, ...trending]).filter(isRecentOrUpcoming);
+    hasMore = recent.length >= providerPageSize || trending.length >= providerPageSize;
+  } else if (section === 'one-season-binge') {
+    const [trending, topRated] = await Promise.all([getProviderItems(category, page), fetchTopRatedItems(category, page)]);
+    const candidates = uniqueItems([...trending, ...topRated]);
+    items = await fetchOneSeasonItems(category, candidates);
     hasMore = trending.length >= providerPageSize || topRated.length >= providerPageSize;
   } else {
     items = section === 'top-rated'
@@ -333,14 +543,23 @@ async function getCategorySectionPage(
   if (section === 'top-rated') {
     items = [...items].sort((a, b) => b.externalRating - a.externalRating);
   }
+  if (section === 'hidden-gems') {
+    items = [...items].sort((a, b) => (a.externalPopularity || 0) - (b.externalPopularity || 0) || b.externalRating - a.externalRating);
+  }
 
   if (items.length === 0 && page === 1) {
     const fallback = fallbackItems(category);
-    items = section === 'top-rated'
-      ? [...fallback].sort((a, b) => b.externalRating - a.externalRating)
-      : section === 'recently-added'
-        ? [...fallback].sort((a, b) => (b.releaseDate || `${b.releaseYear}-01-01`).localeCompare(a.releaseDate || `${a.releaseYear}-01-01`))
-        : fallback;
+    if (section === 'top-rated') items = [...fallback].sort((a, b) => b.externalRating - a.externalRating);
+    else if (section === 'recently-added') items = [...fallback].sort((a, b) => (b.releaseDate || `${b.releaseYear}-01-01`).localeCompare(a.releaseDate || `${a.releaseYear}-01-01`));
+    else if (section === 'hidden-gems') items = getHiddenGems(fallback, true);
+    else if (section === 'quick-picks') items = fallback.filter(item =>
+      (item.category === 'movie' && item.runtimeMinutes !== undefined && item.runtimeMinutes <= 120)
+      || ((item.category === 'tv' || item.category === 'anime') && item.runtimeMinutes !== undefined && item.runtimeMinutes <= 30)
+      || (item.category === 'game' && item.gamePlaytimeHours !== undefined && item.gamePlaytimeHours <= 10)
+    );
+    else if (section === 'new-upcoming') items = fallback.filter(isRecentOrUpcoming);
+    else if (section === 'one-season-binge') items = await fetchOneSeasonItems(category, fallback);
+    else items = fallback;
     return { items, hasMore: false, page, isFallback: items.length > 0 };
   }
 
@@ -410,4 +629,43 @@ export async function getTitleDetails(id: string): Promise<MediaItem | null> {
   else if (id.startsWith('anime-')) item = await fetchAnimeDetails(id);
   else if (id.startsWith('game-')) item = await fetchGameDetails(id);
   return item || WATCHTOWR_CATALOG.find(fallback => fallback.id === id) || null;
+}
+
+export async function getTitleEpisodes(id: string, requestedSeason = 1): Promise<EpisodePage | null> {
+  if (id.startsWith('tv-')) {
+    const title = await getTitleDetails(id);
+    if (!title) return null;
+    const seasons = title.seasons?.length
+      ? title.seasons
+      : Array.from({ length: title.seasonCount || 1 }, (_, index): SeasonInfo => ({ number: index + 1, name: `Season ${index + 1}` }));
+    const selectedSeason = seasons.some(season => season.number === requestedSeason)
+      ? requestedSeason
+      : seasons[0]?.number || 1;
+    const episodes = await fetchTMDBSeasonEpisodes(title.externalId, selectedSeason);
+    return {
+      episodes,
+      seasons,
+      selectedSeason,
+      titlesAvailable: episodes.some(episode => Boolean(episode.title)),
+    };
+  }
+
+  if (id.startsWith('anime-')) {
+    const title = await getTitleDetails(id);
+    if (!title) return null;
+    const providerEpisodes = title.episodeList || [];
+    const totalEpisodes = Math.min(title.episodeCount || providerEpisodes.length, 500);
+    const episodes = providerEpisodes.length >= totalEpisodes
+      ? providerEpisodes
+      : [
+        ...providerEpisodes,
+        ...Array.from({ length: totalEpisodes - providerEpisodes.length }, (_, index): EpisodeInfo => ({ number: providerEpisodes.length + index + 1 })),
+      ];
+    return {
+      episodes,
+      titlesAvailable: episodes.some(episode => Boolean(episode.title)),
+    };
+  }
+
+  return null;
 }

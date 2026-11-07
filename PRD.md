@@ -1,11 +1,11 @@
-﻿# Watchtowr Product Requirements Document
+# Watchtowr Product Requirements Document
 
 **Prepared by:** Hossain MD Siam  
 **Student ID:** 202409010735  
 **Supervisor / Lecturer:** Jibril Mohamed Hassan  
-**Version:** 1.3  
+**Version:** 1.9
 **Status:** Working draft for student and lecturer review  
-**Last updated:** 23 October 2026
+**Last updated:** 7 November 2026
 
 ## 1. Executive summary
 
@@ -74,13 +74,19 @@ Numeric targets, sample size, and study method require supervisor approval. Do n
 
 ### 4.1 Initial product scope
 
-- A mixed homepage feed for all four categories.
+- A rich For You homepage feed across all four categories, supporting up to 12 distinct discovery shelves: Picks for You, Trending Now, Top Rated, Recently Added, Hidden Gems, Quick Picks, New & Upcoming, Because You Like [Genre], Fresh Discoveries, One-Season Binge, Animated Movies, and Animated TV Shows.
+- Compact high-density card grid layouts with broken/placeholder poster shielding across wide desktop viewports.
 - Dedicated Games, Anime, Movies, and TV Shows browsing pages.
-- Search across titles and within categories.
+- Search across provider catalogs and within categories, with category-scoped results and incremental loading.
+- Dedicated collection pages for each homepage section, with category filtering and incremental loading.
 - Title details and similar-title suggestions where data supports them.
+- Title-page action controls for saving, changing progress status, liking, disliking, quick rating, and written reviews.
+- Episode lists for TV shows and anime, including season selection for TV and provider episode titles where available.
 - Category-relevant filters, sorting, and general discovery lists.
 - Saved preferences and an explainable scoring-based recommendation prototype.
-- MyList statuses, ratings, written reviews, and recommendation feedback in the prototype.
+- A local profile for preferences and activity, including MyList statuses, quick ratings, written reviews, and recommendation feedback.
+- Editable local profile details, including display name, username, bio, and profile picture or avatar color.
+- Category-specific hero imagery and background video when a category is selected on the For You homepage, with a poster image as the video fallback.
 - API-backed catalog data with a sample-data fallback.
 - Clear states for loading, no results, incomplete metadata, and provider failures.
 - Desktop-first interface with responsive behavior where feasible.
@@ -118,9 +124,21 @@ Set preferences → view ranked titles → add a title to MyList or rate it → 
 
 Register or sign in → set preferences → browse personalized suggestions → save titles and reviews → return on another device and retrieve the same data. This journey is not complete until a real authentication and persistent data service is implemented.
 
-### 5.4 MyList and review journey
+### 5.4 MyList, rating, and review journey
 
-Open a title → choose Want to try, In progress, Completed, or Dropped → optionally rate from one to five stars and write a review → update or delete the user's own review. In the current prototype these actions are browser-local.
+Open a title → use the connected action tiles to add it with the category's default status or choose another status, like or dislike it, or mark it Not Interested → optionally give it a quick one-to-five-star rating → optionally write or update a review using that rating → revisit saved titles, ignored titles, and rating/review history from MyList or the local profile. Users can change a saved title's status from its detail page or its MyList card. In the current prototype these actions are browser-local.
+
+### 5.5 Episode journey
+
+Open a TV show or anime title → read its synopsis and reviews → browse the episode list immediately below the reviews. TV shows provide a season selector when season data is available. Episode cards show the episode number, air date, image, and title when the provider supplies it. When a provider does not supply episode records or titles, the page must state that limitation rather than present invented details.
+
+### 5.6 Global search and collection journey
+
+Enter a title in the navigation search → search the connected provider catalogs → narrow results by category → load additional provider results when available → open a title. From a homepage row, choose See All → view that row as a dedicated collection → optionally filter the unified collection by category and load more results. Search and collection coverage depends on provider availability and pagination; neither is an offline copy of every provider record.
+
+### 5.7 Local profile journey
+
+Open the profile from the navigation avatar → review local activity and preference summaries → optionally edit display name, username, bio, and avatar → save the changes in this browser. The profile also provides shortcuts into preferences and MyList and an expandable list of ratings and reviews. This is a guest/local profile, not an authenticated or public social profile.
 
 ## 6. Functional requirements
 
@@ -129,21 +147,21 @@ Priority meanings: **Must** is needed for the assessed core product; **Should** 
 | ID | Requirement | Priority | Current prototype status |
 | --- | --- | --- | --- |
 | FR-001 | Visitors can browse categories and title details without an account. | Must | Implemented |
-| FR-002 | Users can search across titles and within a selected category. | Must | Partially implemented; category discovery searches provider pages on the server and supports loading more matches, but results remain limited to provider coverage and pagination |
-| FR-003 | The homepage presents a mixed feed across the four categories. | Must | Implemented |
+| FR-002 | Users can search connected provider catalogs across all four categories or narrow results by category, and load more results when available. | Must | Implemented through server-side provider search; source coverage, pagination, rate limits, and provider availability bound results |
+| FR-003 | The default landing page presents a mixed For You feed across the four categories, organized into personalized, trending, top-rated, and recently-added sections. | Must | Implemented at `/`; section feeds use provider data or sample fallback, and personalized picks use local preferences and activity |
 | FR-004 | Guests receive general suggestions when personalized history is unavailable. | Must | Implemented with provider feeds and sample fallback |
 | FR-005 | Separate browsing views exist for Games, Anime, Movies, and TV Shows. | Must | Implemented |
-| FR-006 | Users can combine relevant filters supported by the selected category and available metadata. | Must | Partially implemented; server-side discovery filtering and provider genre/tag matching are in progress; coverage still depends on provider metadata |
+| FR-006 | Users can combine relevant discovery filters supported by the selected category and available metadata, and reset all active filters in one action. | Must | Implemented for the current filter set, including broad category-specific genre and mood choices, any/all matching, release window, language, creator/studio, tags, duration, rating, vote-count, artwork, platform, series-status, and anime episode-count controls where applicable. Coverage still depends on provider metadata and live-data evaluation |
 | FR-007 | A strict time filter excludes items with unknown time data and items exceeding the selected limit. | Must | Implemented for available per-item runtime or estimated game time |
-| FR-008 | Users can edit recommendation preferences, including categories, genres, moods, minimum rating, time, and discovery level. | Must | Partially implemented; available controls should be checked against this complete list |
+| FR-008 | Users can edit recommendation preferences, including categories, genres, moods, minimum rating, time, and discovery level. | Must | Implemented locally through the recommendation customization flow; provider metadata limits some filter coverage |
 | FR-009 | Users can register, sign in, and sign out securely. | Must for account release | Not implemented; the current user switch is a local demo state |
-| FR-010 | Recommendations combine preferences, ratings, MyList behavior, and negative feedback using documented scoring rules. | Must | A client-side scoring prototype exists in `src/lib/recommendation-engine.ts`; scoring quality and signal behavior still need systematic evaluation |
+| FR-010 | Recommendations combine preferences, ratings, MyList behavior, and feedback using documented scoring rules. | Must | A client-side scoring prototype uses saved like signals to raise related genres and dislike signals to lower them; scoring quality and signal behavior still need systematic evaluation |
 | FR-011 | Guests and new users receive useful cold-start suggestions. | Must | Implemented |
 | FR-012 | Recommendation explanations refer only to signals that support the explanation. | Should | Implemented in the scoring prototype; verify against UI and actual data |
-| FR-013 | Users can mark a title Not Interested or Show Me Less Like This. | Must | Implemented with browser-local storage |
-| FR-014 | Users can add titles to MyList and set one of four statuses. | Must | Implemented with browser-local storage |
-| FR-015 | Users can give a title a one-to-five-star rating and update it later. | Must | Implemented with browser-local storage |
-| FR-016 | Users can create, edit, and delete their own written review. | Must | Prototype supports local review editing/deletion; server ownership controls are not implemented |
+| FR-013 | Users can mark a title Not Interested or Show Me Less Like This, and can revisit titles marked Not Interested. | Must | Implemented with browser-local storage; ignored titles appear in the MyList “Don't Like” section |
+| FR-014 | Users can add titles to MyList, set or change a category-appropriate status, and remove saved titles. Games use To Play, Playing, Completed, and Dropped; anime, movies, and TV shows use To Watch, Watching, Completed, and Dropped. | Must | Implemented with browser-local storage; the title-page primary action uses To Play or To Watch by default, with other statuses available from its menu and the MyList card menu |
+| FR-015 | Users can give a title a one-to-five-star rating without writing a review, and update the rating later. | Must | Implemented with browser-local storage; the quick rating is available on title details |
+| FR-016 | Users can create, edit, and delete their own written review; the review editor uses the existing rating when one is present and lets the user change it. | Must | Prototype supports local review editing/deletion and rating prefill; server ownership controls are not implemented |
 | FR-017 | Title pages show similar suggestions when supported data is available. | Should | Partially implemented; based on available local/provider data |
 | FR-018 | Trending and popular lists use provider-supported data or a documented fallback. | Should | Implemented in prototype; fallback uses sample catalog |
 | FR-019 | External provider metadata is normalized and missing fields are handled gracefully. | Must | Implemented for current integrations; provider field coverage remains a feasibility concern |
@@ -155,6 +173,15 @@ Priority meanings: **Must** is needed for the assessed core product; **Should** 
 | FR-025 | The interface communicates loading, empty, missing-data, and provider-error states. | Must | Implemented in key views; confirm coverage during evaluation |
 | FR-026 | Private provider credentials are kept server-side and are not exposed in browser bundles. | Must | Implemented for current TMDB/RAWG integration; keys must be configured in local environment |
 | FR-027 | Users can identify that the current prototype's saved data is local to the browser. | Must | Documentation requirement; verify product UI communicates this clearly |
+| FR-028 | The local profile summarizes user activity and provides an expandable history of rated and reviewed titles, including category, rating, date, and review text when present. | Should | Implemented with browser-local data; rating-only entries are labeled “Quick rating” |
+| FR-029 | Users can open a dedicated page for a homepage section, filter mixed collections by category where applicable, and load additional pages. Sections include Picks for You, Trending Now, Top Rated, Recently Added, Hidden Gems, Quick Picks, New & Upcoming, Because You Like, Fresh Discoveries, One-Season Binge, Animated Movies, and Animated TV Shows. | Must | Implemented at `/collection`; additional results depend on provider pagination and availability |
+| FR-030 | Users can search connected provider catalogs for titles beyond the currently loaded homepage/category feed, narrow results by category, and request more results. | Must | Implemented at `/search` via server-side provider adapters; it searches available provider results, not a guaranteed exhaustive dump of every source record |
+| FR-031 | Guests can edit local profile display name, username, bio, and profile picture or avatar color, and see saved-title and activity summaries. | Should | Implemented in the browser-local profile; uploaded images are resized and stored in browser data |
+| FR-032 | The For You homepage can show category-specific hero artwork and background video when a category is selected, with a static poster image available as fallback. | Could | Implemented for the four category selections; the unified For You state retains its image background |
+| FR-033 | Regular Movies and TV Shows feeds exclude animation titles; dedicated Animated Movies and Animated TV Shows shelves show animated records from TMDB, with Japanese anime excluded from Animated TV Shows. | Should | Implemented using TMDB genre and original-language metadata; classification may be incomplete when provider metadata is missing |
+| FR-034 | Homepage shelves hide when no eligible titles remain, and homepage cards omit records without title-specific posters or whose poster image fails to load. | Should | Implemented for homepage shelves; behavior depends on provider poster metadata and image request results |
+| FR-035 | TV show and anime title pages provide an episode section below the full-width review area. TV supports season selection; episode titles, images, and dates appear when provider data is available. | Should | Implemented with TMDB season data for TV and AniList streaming-episode metadata or a numbered fallback for anime; provider coverage can be incomplete |
+| FR-036 | Title detail pages provide compact, connected action tiles for MyList status, like, dislike, quick rating, and reviews. Reviews use the full available content width and episodes follow directly beneath them for series. | Should | Implemented in the local prototype; all actions remain browser-local |
 
 ### 6.1 Filter catalogue
 
@@ -162,11 +189,11 @@ Filters should be shown only where relevant and supported by useful metadata. Mi
 
 | Category | Candidate filters |
 | --- | --- |
-| Shared | Genre, preset mood, external rating, release year/date, language where available |
-| Games | Platform, estimated completion time, player mode, perspective, art style, difficulty where available |
-| Anime | Episode count, per-episode runtime, calculated total watch time where reliable, series status, animation style |
-| Movies | Runtime, release date/year, external rating, language, animation/live action, visual style, franchise where supported |
-| TV Shows | Seasons, episodes, per-episode runtime, calculated total watch time where reliable, series status, language, animation style |
+| Shared | Category, title search, broad genre selection, preset mood, any/all matching for multiple genres or moods, minimum external rating, release year window/presets, language where available, creator/studio, tag, sort order, and reset |
+| Games | Platform and estimated completion-time band, plus shared controls |
+| Anime | Episode count, per-episode runtime band, series status, and shared controls |
+| Movies | Runtime band, minimum vote count, artwork availability, and shared controls |
+| TV Shows | Per-episode runtime band, series status, minimum vote count, artwork availability, and shared controls |
 
 Numeric filters should support sensible minimum/maximum controls when there is reliable data. A combined filter should return only records satisfying all selected constraints. A strict time filter must exclude unknown required durations.
 
@@ -179,9 +206,9 @@ Use a transparent scoring system rather than a trained model. Apply hard filters
 ### 7.2 Candidate signals
 
 - Explicit preferences: categories, preferred and disliked genres, moods, minimum rating, available time, discovery level.
-- Ratings: strong positive and negative ratings can inform genre preferences.
-- MyList status: Want to try, In progress, Completed, and Dropped have different meanings and should not be treated as equally positive.
-- Feedback: Not Interested excludes the item; Show Me Less Like This reduces similar-genre recommendations.
+- Ratings: one-to-five-star ratings can be saved independently of written reviews; ratings can inform genre preferences.
+- MyList status: To Play/To Watch, Playing/Watching, Completed, and Dropped have different meanings and should not be treated as equally positive. The prototype uses the category-specific labels while storing common status values.
+- Feedback: Not Interested excludes the item; Show Me Less Like This reduces similar-genre recommendations; Like boosts, and Dislike penalizes, related genres in later recommendations.
 - Metadata: category, genre, external rating, release year, runtime or game playtime, platform, and tags where available.
 
 ### 7.3 Rules and safeguards
@@ -190,7 +217,7 @@ Use a transparent scoring system rather than a trained model. Apply hard filters
 2. Unknown duration never passes a strict time filter.
 3. Saving a title does not automatically mean it is a favorite.
 4. Opening a detail page is not evidence of a preference.
-5. A title marked Not Interested is omitted from later candidate lists where the feedback is available.
+5. A title marked Not Interested is omitted from later candidate lists where the feedback is available. Like and Dislike are reversible local preference signals; they affect related-title ranking but do not remove the title by themselves.
 6. Cold-start users receive general suggestions rather than an empty feed.
 7. Discovery level may increase variety but must not bypass hard user filters.
 8. Explanations must map to real scoring signals.
@@ -205,7 +232,7 @@ Use a transparent scoring system rather than a trained model. Apply hard filters
 - **Catalog access:** a server-side catalog route calls provider adapters and returns normalized title data to the client.
 - **Providers:** AniList for anime; TMDB for movies and TV; RAWG for games. Provider access, terms, rate limits, attribution, and permitted caching must be checked before wider release.
 - **Fallback:** a local sample catalog supports browsing when provider data is unavailable.
-- **User data:** localStorage currently holds demo session state, preferences, MyList, ratings/reviews, and feedback.
+- **User data:** localStorage currently holds demo session state, preferences, MyList, ratings/reviews, and feedback. Rating-only entries are stored without review text and appear in the local profile's rating/review history.
 - **Persistent backend:** no production authentication or database persistence is currently implemented. Supabase/PostgreSQL may be evaluated, but is not a confirmed or deployed dependency for user data.
 
 ### 8.2 Catalog fields
@@ -260,9 +287,11 @@ Phases are ordered by dependency, not calendar dates. Adjust them after supervis
 ### 10.1 Current project checkpoint
 
 - The web prototype and provider integrations for TMDB, AniList, and RAWG are in place, with sample data as a fallback.
-- Catalog discovery and filtering are the current active work: the working copy is adding server-side filtering across provider pages, cursor-based loading, and matching against provider-specific genre names and tags. This work is not considered complete until the category filters are checked against live data and empty-result behavior is clear.
-- The recommendation engine already has a scoring prototype. Improving and evaluating this algorithm is the next major product priority once the discovery/filtering flow is stable.
-- The initial web MVP should be guest-accessible and usable without accounts. MyList and preference data can remain browser-local for that MVP if the UI clearly says it is local and unsynchronized. Real accounts, cloud sync, and mobile apps are later decisions, not prerequisites for proving the core web experience.
+- The guest-facing product includes unified and category feeds, provider-backed global search, extensive category discovery filters with a one-action reset, section-specific collection pages, title details, local preferences, MyList statuses, like/dislike and negative feedback, quick ratings, reviews, TV/anime episodes, and a local editable profile.
+- Title pages use connected action controls and a full-width review section; TV and anime place their episode list directly below the reviews to use the page space consistently across categories.
+- Catalog search, filtering, and incremental loading are implemented; genre matching accounts for provider tags and known label variations. Completeness remains bounded by provider metadata, endpoint coverage, pagination, rate limits, and availability. Validate these behaviors against representative live records before claiming exhaustive coverage.
+- The recommendation engine is a scoring prototype. Ranking quality, diversity, cold-start behavior, and explanations still need systematic evaluation against representative profiles and records.
+- The web MVP remains guest-accessible. Profile fields and user activity are browser-local and unsynchronized; real accounts and cloud persistence remain future work. Homepage category hero videos and local profile images should be checked for mobile/network performance before release.
 
 ### 10.2 Route from the current prototype to a web MVP
 
@@ -270,7 +299,7 @@ Use this sequence as the practical work plan. Each step has a deliverable and a 
 
 | Step | Work | Deliverable | Completion check |
 | --- | --- | --- | --- |
-| 1. Stabilize discovery | Finish provider-page search/loading; verify each category's genre labels, tags, combined filters, sorting, pagination, and no-match/continue-search states. | Reliable category discovery across available provider data | Representative filters return matching live records; unsupported or missing metadata is explained; loading more does not skip or duplicate records |
+| 1. Stabilize discovery | Validate provider-backed search/loading; verify each category's genre labels, tags, combined filters, sorting, pagination, and no-match/continue-search states. | Reliable category discovery across available provider data | Representative filters return matching live records; unsupported or missing metadata is explained; loading more does not skip or duplicate records |
 | 2. Make recommendations the core differentiator | Write down scoring inputs and weights; verify preference, rating, MyList, and feedback signals; fix cold-start and repetition behavior; make explanations trace to real score contributions. | Documented, explainable recommendation behavior | Example user profiles produce sensible, different rankings; hard filters remain hard; each explanation can be tied to a score signal |
 | 3. Complete the guest web journey | Review homepage, category pages, title details, preferences, MyList, reviews, responsive desktop layouts, and local-data disclosure; fix confusing or broken paths. | A complete guest-facing web MVP | A new visitor can discover, inspect, save, and revisit titles without sign-in, and understands which data is only stored in their browser |
 | 4. Prepare the web release | Confirm provider terms/attribution, environment variables, hosting/build setup, error handling, performance baseline, supported browsers, accessibility basics, and privacy text. | Release configuration and a launch checklist | A clean deployment can use server-only keys, withstand provider failure, and pass the agreed core-flow checks |
@@ -335,9 +364,9 @@ Use this sequence as the practical work plan. Each step has a deliverable and a 
 
 ## 11. Verification and evaluation plan
 
-- **Functional checks:** browse, search, category routes, title details, preferences, MyList statuses, ratings, reviews, and feedback.
-- **Filter checks:** known metadata fixtures, combined filters, boundary values, missing metadata, and strict time exclusion.
-- **Recommendation checks:** cold start, preference updates, positive/negative ratings, list statuses, negative feedback, and discovery level.
+- **Functional checks:** browse the unified and category feeds; search each provider and category; open each homepage collection; inspect title details and TV/anime episodes; edit profile and preferences; manage MyList statuses, likes/dislikes, and ignored titles; rate, review, and inspect profile activity; reset local recommendation data.
+- **Filter checks:** known metadata fixtures, combined filters, genre/mood any/all modes, reset behavior, category-specific controls, boundary values, missing metadata, and strict time exclusion.
+- **Recommendation checks:** cold start, preference updates, positive/negative ratings, list statuses, likes/dislikes, negative feedback, and discovery level.
 - **Resilience checks:** unavailable provider, rate-limit response, malformed/missing fields, empty result page, and sample fallback.
 - **Security checks for future accounts:** unauthenticated access, cross-user record access, review ownership, secret exposure, reset, and deletion.
 - **Usability evaluation:** representative participants complete a set of discovery tasks; record completion, confusion points, and usefulness ratings under the approved study method.
@@ -398,3 +427,9 @@ Record expected result, actual result, build/version, and issue severity for eac
 | 1.1 | 2026-10-18 | Source draft supplied for conversion |
 | 1.2 | 2026-10-23 | Converted to Markdown; clarified prototype status; added development phases, acceptance criteria, evaluation, security/privacy, and risks |
 | 1.3 | 2026-10-23 | Updated discovery and recommendation status; added a current checkpoint and ordered route from the working prototype to a deployed web MVP, with accounts/mobile staged afterward |
+| 1.4 | 2026-10-23 | Documented discovery genre-filter fixes for provider-specific tags and label variations, and updated the current implementation status |
+| 1.5 | 2026-11-02 | Updated MyList category-specific statuses, ignored-title access, standalone quick ratings, review rating prefill, and local profile ratings/reviews history |
+| 1.6 | 2026-11-02 | Added source-wide search, homepage collection pages, editable local profile, and category hero media; refreshed prototype status and verification coverage |
+| 1.7 | 2026-11-03 | Documented 12 curated homepage shelves (Hidden Gems, Quick Picks, New & Upcoming, Because You Like, Fresh Discoveries, One-Season Binge, Animation), small-tile density layouts, and image error fallback shielding |
+| 1.8 | 2026-11-06 | Documented animated-title separation, empty-shelf behavior, and homepage poster requirements |
+| 1.9 | 2026-11-07 | Added broad discovery filtering and reset behavior, like/dislike recommendation signals, TV/anime episode lists, and the connected title action/full-width review layout. |

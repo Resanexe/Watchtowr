@@ -1,10 +1,22 @@
 export type MediaCategory = 'movie' | 'tv' | 'anime' | 'game';
 
-export type CatalogSection = 'picks' | 'trending' | 'top-rated' | 'recently-added';
+export type CatalogSection =
+  | 'picks'
+  | 'trending'
+  | 'top-rated'
+  | 'recently-added'
+  | 'hidden-gems'
+  | 'quick-picks'
+  | 'new-upcoming'
+  | 'because-you-like'
+  | 'fresh-discoveries'
+  | 'one-season-binge'
+  | 'animated-movies'
+  | 'animated-tv';
 
 export type MyListStatus = 'want_to_try' | 'in_progress' | 'completed' | 'dropped';
 
-export type FeedbackType = 'not_interested' | 'show_less_like_this';
+export type FeedbackType = 'liked' | 'disliked' | 'not_interested' | 'show_less_like_this';
 
 export type ProfileAvatarColor = 'rose' | 'violet' | 'blue' | 'emerald' | 'amber';
 
@@ -15,7 +27,40 @@ export type PresetMood =
   | 'Dark & Gritty'
   | 'Feel-Good / Uplifting'
   | 'Epic Adventure'
-  | 'Emotional / Tearjerker';
+  | 'Emotional / Tearjerker'
+  | 'Laugh-Out-Loud'
+  | 'Romantic Escape'
+  | 'Suspense & Mystery'
+  | 'Spooky / Supernatural'
+  | 'Family Night'
+  | 'Underdog & Inspiring'
+  | 'Competitive & Sporty'
+  | 'Creative & Relaxing'
+  | 'Crime & Heist'
+  | 'Historical & Grand';
+
+export interface EpisodeInfo {
+  number: number;
+  title?: string;
+  overview?: string;
+  airDate?: string;
+  runtimeMinutes?: number;
+  thumbnailUrl?: string;
+  seasonNumber?: number;
+}
+
+export interface SeasonInfo {
+  number: number;
+  name: string;
+  episodeCount?: number;
+}
+
+export interface EpisodePage {
+  episodes: EpisodeInfo[];
+  seasons?: SeasonInfo[];
+  selectedSeason?: number;
+  titlesAvailable: boolean;
+}
 
 export interface MediaItem {
   id: string; // e.g. "movie-550", "anime-1", "game-3498"
@@ -26,11 +71,15 @@ export interface MediaItem {
   tagline?: string;
   synopsis: string;
   posterUrl: string;
+  /** True when the source has no title-specific poster and a generic image is being used. */
+  posterIsPlaceholder?: boolean;
   bannerUrl?: string;
   releaseDate?: string; // YYYY-MM-DD
   releaseYear: number;
   externalRating: number; // 0.0 to 5.0 scale
   externalVoteCount?: number;
+  /** Source-specific popularity signal; compare within a category/provider only. */
+  externalPopularity?: number;
   genres: string[];
   /** Additional provider tags that can be used by discovery genre filters. */
   genreTags?: string[];
@@ -40,6 +89,8 @@ export interface MediaItem {
   runtimeMinutes?: number;              // Movies & per-episode runtime for TV/Anime
   episodeCount?: number;                // Total episodes for TV/Anime
   seasonCount?: number;                 // Season count for TV
+  episodeList?: EpisodeInfo[];          // Provider episode records, when available
+  seasons?: SeasonInfo[];               // TV season list, when available
   totalEstimatedTimeMinutes?: number;   // Calculated total watch time
   gamePlaytimeHours?: number;           // Estimated hours to complete game
 
@@ -102,12 +153,22 @@ export interface FilterState {
   category: 'all' | MediaCategory;
   searchQuery: string;
   genres: string[];
+  excludedGenres?: string[];
+  genreMatchMode?: 'any' | 'all';
   mood?: PresetMood;
   moods?: PresetMood[];
+  moodMatchMode?: 'any' | 'all';
   minRating: number;
   maxRating: number;
   releaseYearMin?: number;
   releaseYearMax?: number;
+  language?: string;
+  creatorQuery?: string;
+  tagQuery?: string;
+  minVoteCount?: number;
+  onlyWithPoster?: boolean;
+  episodeCountMin?: number;
+  episodeCountMax?: number;
   maxTimeMinutes?: number;      // Strict time filter (runtime or episode or game playtime in mins)
   runtimeMinMinutes?: number;
   runtimeMaxMinutes?: number;

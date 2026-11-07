@@ -386,33 +386,7 @@ export default function ProfilePage() {
           </section>
         </div>
 
-        <div className="mt-6 grid gap-6 lg:grid-cols-2">
-          <section className="rounded-2xl border border-zinc-800 bg-[#11141c] p-5 sm:p-6">
-            <div className="mb-5 flex items-center justify-between">
-              <div>
-                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-zinc-500">Keep your place</p>
-                <h2 className="mt-1 text-lg font-bold text-white">Continue watching & playing</h2>
-              </div>
-              <Link href="/mylist" aria-label="View all saved titles" className="text-zinc-400 hover:text-white"><ArrowRight className="h-4 w-4" /></Link>
-            </div>
-            {myList.filter(item => item.status === 'in_progress').length ? (
-              <div className="space-y-2">
-                {myList.filter(item => item.status === 'in_progress').slice(0, 5).map(item => (
-                  <Link key={item.mediaId} href={`/title/${encodeURIComponent(item.mediaId)}`} className="flex items-center justify-between rounded-xl border border-zinc-800 bg-[#0c0f15] px-4 py-3 transition hover:border-zinc-600">
-                    <span className="truncate pr-4 text-sm font-medium text-zinc-200">{item.title}</span>
-                    <span className="shrink-0 rounded-full bg-sky-500/10 px-2.5 py-1 text-[10px] font-semibold text-sky-200">{CATEGORY_LABELS[item.category]}</span>
-                  </Link>
-                ))}
-              </div>
-            ) : (
-              <div className="rounded-xl border border-dashed border-zinc-800 px-4 py-8 text-center">
-                <p className="text-sm font-medium text-zinc-300">Nothing in progress yet</p>
-                <p className="mt-1 text-xs text-zinc-500">Move a saved title to In Progress to keep it handy here.</p>
-                <Link href="/mylist" className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-rose-300 hover:text-rose-200">Go to MyList <ArrowRight className="h-3.5 w-3.5" /></Link>
-              </div>
-            )}
-          </section>
-
+        <div className="mt-6 max-w-5xl">
           <section className="rounded-2xl border border-zinc-800 bg-[#11141c] p-5 sm:p-6">
             <details className="group">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">

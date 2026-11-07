@@ -1,5 +1,5 @@
 import 'server-only';
-import { MediaItem } from '@/types';
+import { EpisodeInfo, MediaItem, SeasonInfo } from '@/types';
 import { buildTMDBDiscoverUrl } from '@/lib/tmdb-query';
 import type { TMDBRuntimeBounds } from '@/lib/tmdb-query';
 import { deriveMoods } from '@/lib/media-metadata';
@@ -51,6 +51,7 @@ interface TMDBMovie {
   release_date?: string;
   vote_average?: number;
   vote_count?: number;
+  popularity?: number;
   genre_ids?: number[];
   genres?: TMDBGenre[];
   runtime?: number;
@@ -67,6 +68,7 @@ interface TMDBShow {
   first_air_date?: string;
   vote_average?: number;
   vote_count?: number;
+  popularity?: number;
   genre_ids?: number[];
   genres?: TMDBGenre[];
   episode_run_time?: number[];
@@ -74,6 +76,7 @@ interface TMDBShow {
   number_of_seasons?: number;
   status?: string;
   original_language?: string;
+  seasons?: Array<{ season_number?: number; name?: string; episode_count?: number }>;
 }
 
 function mapGenres(ids?: number[], genres?: TMDBGenre[]): string[] {
@@ -97,6 +100,7 @@ function formatTMDBMovie(m: TMDBMovie): MediaItem {
     posterUrl: m.poster_path
       ? `https://image.tmdb.org/t/p/w500${m.poster_path}`
       : 'https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=600&q=80',
+    posterIsPlaceholder: !m.poster_path,
     bannerUrl: m.backdrop_path
       ? `https://image.tmdb.org/t/p/original${m.backdrop_path}`
       : undefined,
@@ -104,6 +108,7 @@ function formatTMDBMovie(m: TMDBMovie): MediaItem {
     releaseYear: year,
     externalRating: ratingOutOfFive,
     externalVoteCount: m.vote_count,
+    externalPopularity: m.popularity,
     genres,
     moods: deriveMoods(genres),
     runtimeMinutes: m.runtime || undefined,
@@ -126,6 +131,7 @@ function formatTMDBTV(t: TMDBShow): MediaItem {
     posterUrl: t.poster_path
       ? `https://image.tmdb.org/t/p/w500${t.poster_path}`
       : 'https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=600&q=80',
+    posterIsPlaceholder: !t.poster_path,
     bannerUrl: t.backdrop_path
       ? `https://image.tmdb.org/t/p/original${t.backdrop_path}`
       : undefined,
@@ -133,11 +139,15 @@ function formatTMDBTV(t: TMDBShow): MediaItem {
     releaseYear: year,
     externalRating: ratingOutOfFive,
     externalVoteCount: t.vote_count,
+    externalPopularity: t.popularity,
     genres,
     moods: deriveMoods(genres),
     runtimeMinutes: t.episode_run_time?.[0] || undefined,
     episodeCount: t.number_of_episodes || undefined,
     seasonCount: t.number_of_seasons || undefined,
+    seasons: t.seasons
+      ?.filter(season => season.season_number !== undefined && season.season_number > 0)
+      .map((season): SeasonInfo => ({ number: season.season_number!, name: season.name || `Season ${season.season_number}`, episodeCount: season.episode_count || undefined })),
     seriesStatus: ['Ended', 'Canceled'].includes(t.status || '')
       ? 'Completed'
       : ['Returning Series', 'In Production'].includes(t.status || '')
@@ -191,6 +201,63 @@ export async function fetchRecentlyAddedMovies(page = 1, limit = 20): Promise<Me
     console.error('TMDB recent movies error:', err);
     return [];
   }
+}
+
+export async function fetchAnimatedMovies(page = 1, limit = 20): Promise<MediaItem[]> {
+  if (!TMDB_API_KEY) return [];
+  try {
+    const params = new URLSearchParams({
+      api_key: TMDB_API_KEY,
+      page: String(page),
+      sort_by: 'popularity.desc',
+      with_genres: '16',
+    });
+    const res = await fetch(`https://api.themoviedb.org/3/discover/movie?${params}`, {
+      next: { revalidate: 3600 },
+    });
+    if (!res.ok) throw new Error(`TMDB animated movies error ${res.status}`);
+    const data = await res.json();
+    return ((data.results || []) as TMDBMovie[]).slice(0, limit).map(formatTMDBMovie);
+  } catch (err) {
+    console.error('TMDB animated movies error:', err);
+    return [];
+  }
+}
+
+export async function fetchAnimatedTVShows(page = 1, limit = 20): Promise<{ items: MediaItem[]; hasMore: boolean }> {
+  if (!TMDB_API_KEY) return { items: [], hasMore: false };
+  try {
+    const params = new URLSearchParams({
+      api_key: TMDB_API_KEY,
+      page: String(page),
+      sort_by: 'popularity.desc',
+      with_genres: '16',
+    });
+    const res = await fetch(`https://api.themoviedb.org/3/discover/tv?${params}`, {
+      next: { revalidate: 3600 },
+    });
+    if (!res.ok) throw new Error(`TMDB animated TV error ${res.status}`);
+    const data = await res.json();
+    const items = ((data.results || []) as TMDBShow[])
+      .slice(0, limit)
+      .map(formatTMDBTV)
+      .filter(item => !isJapaneseAnimeTitle(item));
+    return {
+      items,
+      hasMore: Number(data.page || page) < Number(data.total_pages || page),
+    };
+  } catch (err) {
+    console.error('TMDB animated TV error:', err);
+    return { items: [], hasMore: false };
+  }
+}
+
+export function isAnimationTitle(item: MediaItem): boolean {
+  return item.genres.some(genre => genre.toLowerCase() === 'animation');
+}
+
+export function isJapaneseAnimeTitle(item: MediaItem): boolean {
+  return item.contentLanguage === 'ja' && isAnimationTitle(item);
 }
 
 export async function fetchTopRatedMovies(page = 1, limit = 20): Promise<MediaItem[]> {
@@ -327,5 +394,41 @@ export async function fetchTMDBDetails(id: string | number, isTV = false): Promi
   } catch (err) {
     console.error('TMDB fetch detail error:', err);
     return null;
+  }
+}
+
+interface TMDBEpisode {
+  episode_number?: number;
+  name?: string;
+  overview?: string;
+  air_date?: string;
+  runtime?: number;
+  still_path?: string | null;
+}
+
+export async function fetchTMDBSeasonEpisodes(id: string | number, seasonNumber: number): Promise<EpisodeInfo[]> {
+  if (!TMDB_API_KEY || !Number.isInteger(seasonNumber) || seasonNumber < 1) return [];
+  const numericId = String(id).replace(/^tv-/, '');
+  try {
+    const res = await fetch(
+      `https://api.themoviedb.org/3/tv/${numericId}/season/${seasonNumber}?api_key=${TMDB_API_KEY}`,
+      { next: { revalidate: 3600 } },
+    );
+    if (!res.ok) throw new Error(`TMDB season detail error ${res.status}`);
+    const data = await res.json();
+    return ((data.episodes || []) as TMDBEpisode[])
+      .filter(episode => episode.episode_number !== undefined)
+      .map((episode): EpisodeInfo => ({
+        number: episode.episode_number!,
+        title: episode.name || undefined,
+        overview: episode.overview || undefined,
+        airDate: episode.air_date || undefined,
+        runtimeMinutes: episode.runtime || undefined,
+        thumbnailUrl: episode.still_path ? `https://image.tmdb.org/t/p/w500${episode.still_path}` : undefined,
+        seasonNumber,
+      }));
+  } catch (err) {
+    console.error('TMDB season episode fetch error:', err);
+    return [];
   }
 }

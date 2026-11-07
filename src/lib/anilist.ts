@@ -1,5 +1,5 @@
 import 'server-only';
-import { MediaItem } from '@/types';
+import { EpisodeInfo, MediaItem } from '@/types';
 import { deriveMoods } from '@/lib/media-metadata';
 
 const ANILIST_API_URL = 'https://graphql.anilist.co';
@@ -12,12 +12,14 @@ interface AniListEntry {
   bannerImage?: string | null;
   startDate?: { year?: number | null; month?: number | null; day?: number | null };
   averageScore?: number | null;
+  popularity?: number | null;
   genres?: string[] | null;
   tags?: Array<{ name: string; isAdult?: boolean; rank?: number }> | null;
   episodes?: number | null;
   duration?: number | null;
   status?: string | null;
   studios?: { nodes?: Array<{ name: string }> };
+  streamingEpisodes?: Array<{ title?: string | null; thumbnail?: string | null }> | null;
 }
 
 function formatAniListItem(item: AniListEntry): MediaItem {
@@ -35,6 +37,11 @@ function formatAniListItem(item: AniListEntry): MediaItem {
   const genreTags = (item.tags || [])
     .filter(tag => !tag.isAdult)
     .map(tag => tag.name);
+  const episodeList = (item.streamingEpisodes || []).map((episode, index): EpisodeInfo => ({
+    number: index + 1,
+    title: episode.title || undefined,
+    thumbnailUrl: episode.thumbnail || undefined,
+  }));
 
   return {
     id: `anime-${item.id}`,
@@ -48,11 +55,13 @@ function formatAniListItem(item: AniListEntry): MediaItem {
     releaseDate,
     releaseYear: year,
     externalRating: ratingOutOfFive,
+    externalPopularity: item.popularity || undefined,
     genres,
     genreTags,
     moods: deriveMoods([...genres, ...genreTags]),
     runtimeMinutes: episodeDuration,
     episodeCount: totalEpisodes,
+    episodeList: episodeList.length > 0 ? episodeList : undefined,
     totalEstimatedTimeMinutes:
       episodeDuration !== undefined && totalEpisodes !== undefined
         ? episodeDuration * totalEpisodes
@@ -62,6 +71,7 @@ function formatAniListItem(item: AniListEntry): MediaItem {
       : ['RELEASING', 'HIATUS'].includes(item.status || '') ? 'Ongoing'
         : item.status === 'NOT_YET_RELEASED' ? 'Upcoming' : undefined,
     animationStyle: 'Japanese Animation 2D',
+    contentLanguage: 'ja',
     developerOrDirector: item.studios?.nodes?.[0]?.name,
   };
 }
@@ -78,6 +88,7 @@ export async function fetchTrendingAnime(page = 1, limit = 24): Promise<MediaIte
           bannerImage
           startDate { year month day }
           averageScore
+          popularity
           genres
           tags { name isAdult rank }
           episodes
@@ -122,6 +133,7 @@ async function fetchAnimeBySort(
           bannerImage
           startDate { year month day }
           averageScore
+          popularity
           genres
           tags { name isAdult rank }
           episodes
@@ -231,6 +243,7 @@ export async function fetchAnimeDetails(id: string | number): Promise<MediaItem 
         episodes
         duration
         status
+        streamingEpisodes { title thumbnail }
         studios(isMain: true) { nodes { name } }
       }
     }

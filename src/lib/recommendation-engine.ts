@@ -32,7 +32,7 @@ function normalizeGenre(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
-function genreMatches(selectedGenre: string, itemGenres: string[]): boolean {
+export function genreMatches(selectedGenre: string, itemGenres: string[]): boolean {
   const selected = normalizeGenre(selectedGenre);
   const normalizedGenres = itemGenres.map(normalizeGenre);
   if (normalizedGenres.includes(selected)) return true;
@@ -46,10 +46,10 @@ function genreMatches(selectedGenre: string, itemGenres: string[]): boolean {
     return normalizedGenres.includes('sci fi') || normalizedGenres.includes('fantasy');
   }
   if (selected === 'rpg') {
-    return normalizedGenres.includes('role playing') || normalizedGenres.includes('role playing games rpg');
+    return normalizedGenres.some(genre => genre === 'rpg' || genre.includes('role playing'));
   }
   if (selected === 'role playing') {
-    return normalizedGenres.some(genre => genre === 'rpg' || genre === 'role playing games rpg');
+    return normalizedGenres.some(genre => genre === 'rpg' || genre.includes('role playing'));
   }
   return false;
 }
@@ -89,16 +89,25 @@ export function filterCatalog<T extends MediaItem>(
 
     // 4. Genre filtering
     if (filter.genres.length > 0) {
-      const hasMatchingGenre = filter.genres.some(g =>
+      const genreMatchesForItem = filter.genres.map(g =>
         genreMatches(g, [...item.genres, ...(item.genreTags || [])])
       );
+      const hasMatchingGenre = filter.genreMatchMode === 'all'
+        ? genreMatchesForItem.every(Boolean)
+        : genreMatchesForItem.some(Boolean);
       if (!hasMatchingGenre) return false;
+    }
+    if (filter.excludedGenres?.some(g => genreMatches(g, [...item.genres, ...(item.genreTags || [])]))) {
+      return false;
     }
 
     // 5. Preset mood filter (multi-select uses OR semantics)
     const selectedMoods = filter.moods?.length ? filter.moods : filter.mood ? [filter.mood] : [];
-    if (selectedMoods.length > 0 && !selectedMoods.some(mood => item.moods.includes(mood))) {
-      return false;
+    if (selectedMoods.length > 0) {
+      const matchesMood = filter.moodMatchMode === 'all'
+        ? selectedMoods.every(mood => item.moods.includes(mood))
+        : selectedMoods.some(mood => item.moods.includes(mood));
+      if (!matchesMood) return false;
     }
 
     // 6. Rating limits
@@ -111,6 +120,27 @@ export function filterCatalog<T extends MediaItem>(
       return false;
     }
     if (filter.releaseYearMax && item.releaseYear > filter.releaseYearMax) {
+      return false;
+    }
+    if (filter.language && item.contentLanguage?.toLowerCase() !== filter.language.toLowerCase()) {
+      return false;
+    }
+    if (filter.creatorQuery && !item.developerOrDirector?.toLowerCase().includes(filter.creatorQuery.toLowerCase())) {
+      return false;
+    }
+    if (filter.tagQuery && !(item.genreTags || []).some(tag => tag.toLowerCase().includes(filter.tagQuery!.toLowerCase()))) {
+      return false;
+    }
+    if (filter.minVoteCount !== undefined && (item.externalVoteCount === undefined || item.externalVoteCount < filter.minVoteCount)) {
+      return false;
+    }
+    if (filter.onlyWithPoster && item.posterIsPlaceholder) {
+      return false;
+    }
+    if (filter.episodeCountMin !== undefined && (item.episodeCount === undefined || item.episodeCount < filter.episodeCountMin)) {
+      return false;
+    }
+    if (filter.episodeCountMax !== undefined && (item.episodeCount === undefined || item.episodeCount > filter.episodeCountMax)) {
       return false;
     }
 
@@ -182,11 +212,20 @@ export function scoreAndRankRecommendations(
     }
   });
 
-  // Find genres penalized by 'show_less_like_this'
+  // Likes and dislikes influence related titles, while Not Interested keeps
+  // the exact title out of discovery results (handled by filterCatalog).
+  const likedGenres = new Set<string>();
+  const dislikedGenres = new Set<string>();
   const penalizedGenres = new Set<string>();
   feedback
     .filter(f => f.type === 'show_less_like_this')
     .forEach(f => f.reasonGenres.forEach(rg => penalizedGenres.add(normalizeGenre(rg))));
+  feedback
+    .filter(f => f.type === 'liked')
+    .forEach(f => f.reasonGenres.forEach(genre => likedGenres.add(normalizeGenre(genre))));
+  feedback
+    .filter(f => f.type === 'disliked')
+    .forEach(f => f.reasonGenres.forEach(genre => dislikedGenres.add(normalizeGenre(genre))));
 
   const scoredItems: ScoredMediaItem[] = items
     .filter(item => item.externalRating >= preferences.minRating)
@@ -249,6 +288,17 @@ export function scoreAndRankRecommendations(
     const overlapWithLowRated = itemGenres.filter(g => lowRatedGenres.has(normalizeGenre(g)));
     if (overlapWithLowRated.length > 0) {
       score -= overlapWithLowRated.length * 4;
+    }
+
+    // Explicit title preferences carry a stronger signal than a review alone.
+    const overlapWithLiked = itemGenres.filter(genre => likedGenres.has(normalizeGenre(genre)));
+    if (overlapWithLiked.length > 0) {
+      score += overlapWithLiked.length * 12;
+      if (explanations.length < 2) explanations.push('Similar to a title you liked');
+    }
+    const overlapWithDisliked = itemGenres.filter(genre => dislikedGenres.has(normalizeGenre(genre)));
+    if (overlapWithDisliked.length > 0) {
+      score -= overlapWithDisliked.length * 18;
     }
 
     // --- Signal 5: MyList Status ---

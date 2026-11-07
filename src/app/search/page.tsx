@@ -156,7 +156,7 @@ function SearchContent() {
           </div>
         ) : (
           <>
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 2xl:grid-cols-7">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-7 2xl:grid-cols-8">
               {visibleItems.map(item => (
                 <div key={item.id} className="relative">
                   <span className="absolute left-3 top-3 z-10 rounded bg-black/80 px-2 py-1 text-[9px] font-bold uppercase tracking-wider text-white">
