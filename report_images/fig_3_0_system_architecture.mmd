@@ -1,0 +1,42 @@
+%%{init: {"theme":"base","themeVariables":{"background":"#020817","primaryColor":"#0c0d15","primaryTextColor":"#f4f4f5","primaryBorderColor":"#f4f4f5","lineColor":"#d1d5db","secondaryColor":"#1b1b2e","tertiaryColor":"#1b1b2e","clusterBkg":"#1b1b2e","clusterBorder":"#d946ef","fontFamily":"Arial"}}}%%
+flowchart TB
+  subgraph Client["CLIENT SIDE - WEB BROWSER"]
+    direction LR
+    UI["Watchtowr Interface<br/>Browse - Discover - Search - Details"]
+    Engine["Client-side Recommendation Engine<br/>Hard filters, then ranking"]
+    Local["Browser localStorage<br/>Preferences, MyList, ratings, reviews, feedback"]
+    UI <-->|"Titles / ranking"| Engine
+    Local -->|"User signals"| Engine
+  end
+
+  subgraph Server["SERVER SIDE - CATALOG GATEWAY"]
+    direction LR
+    API["Catalog route<br/>/api/catalog"]
+    Adapters["Provider adapters and normalization<br/>Convert provider responses to MediaItem"]
+    Fallback["Sample catalog fallback<br/>Used when a provider is unavailable"]
+    Keys["TMDB and RAWG keys remain server-side"]
+    API <-->|"Provider request / normalized data"| Adapters
+    Fallback -->|"Fallback data"| API
+    Keys -.-> Adapters
+  end
+
+  subgraph Providers["EXTERNAL CATALOG PROVIDERS"]
+    direction LR
+    AniList["AniList<br/>Anime"]
+    TMDB["TMDB<br/>Movies and TV shows"]
+    RAWG["RAWG<br/>Video games"]
+  end
+
+  UI -->|"Catalog request"| API
+  API -->|"Normalized catalog items"| UI
+  AniList <-->|"Anime data"| Adapters
+  TMDB <-->|"Movie and TV data"| Adapters
+  RAWG <-->|"Game data"| Adapters
+
+  classDef box fill:#0c0d15,stroke:#f4f4f5,stroke-width:3px,color:#f4f4f5;
+  classDef fallback fill:#0c0d15,stroke:#f4f4f5,stroke-width:3px,stroke-dasharray:7 5,color:#f4f4f5;
+  class UI,Engine,Local,API,Adapters,Keys,AniList,TMDB,RAWG box;
+  class Fallback fallback;
+  style Client fill:#1b1b2e,stroke:#d946ef,stroke-width:2px,color:#f4f4f5
+  style Server fill:#1b1b2e,stroke:#14b8a6,stroke-width:2px,color:#f4f4f5
+  style Providers fill:#1b1b2e,stroke:#f59e0b,stroke-width:2px,color:#f4f4f5

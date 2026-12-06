@@ -30,8 +30,10 @@ function DiscoverContent() {
   const hydrated = useHydrated();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const initialCat = (searchParams.get('cat') as MediaCategory) || 'movie';
-  const activeCategory: MediaCategory = ['movie', 'tv', 'anime', 'game'].includes(initialCat) ? initialCat : 'movie';
+  const initialCat = searchParams.get('cat') || 'all';
+  const activeCategory: 'all' | MediaCategory = ['all', 'movie', 'tv', 'anime', 'game'].includes(initialCat)
+    ? initialCat as 'all' | MediaCategory
+    : 'all';
   const [catalog, setCatalog] = useState<MediaItem[]>([]);
   const [loadedQueryKey, setLoadedQueryKey] = useState('');
   const [isFallback, setIsFallback] = useState(false);
@@ -67,7 +69,7 @@ function DiscoverContent() {
   }, [searchQuery]);
 
   const runtimeRange = useMemo((): { min?: number; max?: number } => {
-    if (!selectedRuntime) return {};
+    if (!selectedRuntime || activeCategory === 'all') return {};
     if (activeCategory === 'movie') {
       if (selectedRuntime === 'Under 1h30m') return { max: 89 };
       if (selectedRuntime === '1h30m to 2h') return { min: 90, max: 120 };
@@ -191,6 +193,16 @@ function DiscoverContent() {
   // Filter definition matrix per category (matching the user's design screenshots)
   const categoryFilters = useMemo<CategoryFilters>(() => {
     switch (activeCategory) {
+      case 'all':
+        return {
+          title: 'Filters (All Categories)',
+          genres: [
+            'Action', 'Adventure', 'Comedy', 'Crime', 'Drama', 'Family', 'Fantasy', 'History',
+            'Horror', 'Isekai', 'Mystery', 'Psychological', 'Romance', 'Sci-Fi', 'Slice of Life',
+            'Sports', 'Supernatural', 'Thriller', 'War',
+          ],
+          moods: ALL_PRESET_MOODS,
+        };
       case 'movie':
         return {
           title: 'Filters (Movies)',
@@ -302,6 +314,7 @@ function DiscoverContent() {
       <div className="w-full border-b border-zinc-800/60 bg-[#0F1218]/90">
         <div className="mx-auto max-w-[1760px] px-4 sm:px-6 py-3 flex items-center gap-3">
           {[
+            { id: 'all' as const, label: 'All' },
             { id: 'game' as MediaCategory, label: 'Games' },
             { id: 'anime' as MediaCategory, label: 'Anime' },
             { id: 'movie' as MediaCategory, label: 'Movies' },
@@ -312,7 +325,7 @@ function DiscoverContent() {
               <button
                 key={cat.id}
                 onClick={() => {
-                  router.replace(`/discover?cat=${cat.id}`);
+                  router.replace(cat.id === 'all' ? '/discover?cat=all' : `/discover?cat=${cat.id}`);
                   setHasMore(true);
                   clearFilters();
                 }}
@@ -344,7 +357,7 @@ function DiscoverContent() {
             {/* GENRE */}
             <div className="space-y-2">
               <h3 className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                GENRE
+                {activeCategory === 'all' ? 'GENRES & THEMES' : 'GENRE'}
               </h3>
               <div className="space-y-1.5">
                 {categoryFilters.genres.map(genre => {
@@ -577,15 +590,13 @@ function DiscoverContent() {
                 <select value={episodeCountRange} onChange={event => setEpisodeCountRange(event.target.value)} className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-200">
                   <option value="">Any length</option><option value="1-12">1–12 episodes</option><option value="13-26">13–26 episodes</option><option value="27-52">27–52 episodes</option><option value="53+">53+ episodes</option>
                 </select>
+                <label className="flex cursor-pointer items-center gap-2 pt-2 text-xs text-zinc-300">
+                  <input type="checkbox" checked={onlyWithPoster} onChange={event => setOnlyWithPoster(event.target.checked)} className="h-3.5 w-3.5 accent-[#BE123C]" />
+                  Only titles with artwork
+                </label>
               </div>
             )}
 
-            {activeCategory === 'anime' && (
-              <label className="flex cursor-pointer items-center gap-2 border-t border-zinc-800/60 pt-4 text-xs text-zinc-300">
-                <input type="checkbox" checked={onlyWithPoster} onChange={event => setOnlyWithPoster(event.target.checked)} className="h-3.5 w-3.5 accent-[#BE123C]" />
-                Only titles with artwork
-              </label>
-            )}
           </aside>
 
           {/* Right Column: Results Header & 4-Column Poster Grid */}
@@ -601,6 +612,11 @@ function DiscoverContent() {
                 </select>
               </label>
             </div>
+            {activeCategory === 'all' && (
+              <p className="-mt-4 mb-5 text-xs text-zinc-500">
+                Blended results from games, anime, movies, and TV shows. Category labels appear on each card.
+              </p>
+            )}
             {isFallback && !isLoading && (
               <p className="mb-4 text-xs text-amber-200">Live providers are unavailable. Showing offline sample data.</p>
             )}
@@ -660,6 +676,7 @@ function DiscoverContent() {
                       key={item.id}
                       item={item}
                       variant="vertical"
+                      showCategoryBadge={activeCategory === 'all'}
                       onFeedback={(id, type, genres, title, posterUrl) => addFeedbackSignal(id, item.category, type, genres, title, posterUrl)}
                     />
                   ))}

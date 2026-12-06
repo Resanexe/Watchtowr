@@ -1,12 +1,14 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import Image from 'next/image';
 import Link from 'next/link';
 import { Star, MoreVertical, ThumbsDown, ThumbsUp, EyeOff, Check } from 'lucide-react';
 import { FeedbackType, MyListStatus } from '@/types';
 import { ExtendedMediaItem } from '@/lib/mock-data';
 import { addFeedbackSignal, getStoredFeedback, getStoredMyList, togglePreferenceSignal, updateMyListItem } from '@/lib/storage';
+import { isAdultMedia } from '@/lib/safe-content';
+import { PosterImage } from '@/components/PosterImage';
+import { cacheTitleSnapshot } from '@/lib/api-service';
 
 const MY_LIST_STATUS_COLORS: Record<MyListStatus, { row: string; dot: string; check: string }> = {
   want_to_try: { row: 'text-sky-200 hover:bg-sky-500/15', dot: 'bg-sky-400', check: 'text-sky-300' },
@@ -21,6 +23,7 @@ interface WatchtowrCardProps {
   onRemoveFromMyList?: (id: string) => void;
   onUpdateMyListStatus?: (id: string, status: MyListStatus) => void;
   myListStatus?: MyListStatus;
+  showCategoryBadge?: boolean;
   onFeedback?: (id: string, type: FeedbackType, genres: string[], title: string, posterUrl: string) => void;
   onPosterError?: (id: string) => void;
 }
@@ -31,9 +34,11 @@ export const WatchtowrCard: React.FC<WatchtowrCardProps> = ({
   onRemoveFromMyList,
   onUpdateMyListStatus,
   myListStatus,
+  showCategoryBadge = false,
   onFeedback,
   onPosterError,
 }) => {
+  if (isAdultMedia(item)) return null;
   const durationText = (() => {
     if (item.category === 'game' && item.gamePlaytimeHours) {
       return `${item.gamePlaytimeHours}h Playtime`;
@@ -82,14 +87,14 @@ export const WatchtowrCard: React.FC<WatchtowrCardProps> = ({
   if (variant === 'horizontal-banner') {
     return (
       <div className="group relative flex flex-col rounded-2xl bg-[#13161F] p-2.5 border border-zinc-800/70 hover:border-zinc-700 transition-all shadow-md">
-        <Link href={`/title/${item.id}`} className="block">
+        <Link href={`/title/${item.id}`} className="block" onClick={() => cacheTitleSnapshot(item)}>
           <div className="relative aspect-[16/7] w-full overflow-hidden rounded-xl bg-zinc-900">
-            <Image
+            <PosterImage
               src={item.bannerUrl || item.posterUrl}
               alt={item.title}
-              fill
               sizes="(max-width: 1024px) 50vw, 33vw"
               className="object-cover group-hover:scale-105 transition-transform duration-300"
+              onImageError={() => onPosterError?.(item.id)}
             />
           </div>
           <div className="mt-2.5">
@@ -113,11 +118,10 @@ export const WatchtowrCard: React.FC<WatchtowrCardProps> = ({
     return (
       <div className="group relative flex flex-col rounded-2xl bg-[#13161F] p-2 border border-zinc-800/70 hover:border-zinc-700 transition-all shadow-md">
         <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-zinc-900">
-          <Link href={`/title/${item.id}`} className="block h-full w-full">
-            <Image
+          <Link href={`/title/${item.id}`} className="block h-full w-full" onClick={() => cacheTitleSnapshot(item)}>
+            <PosterImage
               src={item.posterUrl}
               alt={item.title}
-              fill
               sizes="(max-width: 768px) 50vw, 20vw"
               className="object-cover group-hover:scale-105 transition-transform duration-300"
             />
@@ -140,7 +144,7 @@ export const WatchtowrCard: React.FC<WatchtowrCardProps> = ({
         />
 
         <div className="mt-2.5 px-0.5">
-          <Link href={`/title/${item.id}`}>
+          <Link href={`/title/${item.id}`} onClick={() => cacheTitleSnapshot(item)}>
             <h4 className="font-semibold text-white text-xs sm:text-sm truncate group-hover:text-rose-400 transition-colors">
               {item.title}
             </h4>
@@ -158,16 +162,20 @@ export const WatchtowrCard: React.FC<WatchtowrCardProps> = ({
   // Default Vertical Card (Used on Home & Discover - matching exact Figma style)
   return (
     <div className={`group relative flex w-full flex-col rounded-2xl bg-[#13161F] p-2 border border-zinc-800/70 hover:border-zinc-700 transition-all shadow-md ${variant === 'home' ? 'mx-auto max-w-[175px]' : ''}`}>
-      <Link href={`/title/${item.id}`} className="block">
+      <Link href={`/title/${item.id}`} className="block" onClick={() => cacheTitleSnapshot(item)}>
         <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-zinc-900">
-          <Image
+          <PosterImage
             src={item.posterUrl}
             alt={item.title}
-            fill
             sizes="(max-width: 768px) 50vw, 20vw"
             className="object-cover group-hover:scale-105 transition-transform duration-300"
-            onError={variant === 'home' ? () => onPosterError?.(item.id) : undefined}
+            onImageError={variant === 'home' ? () => onPosterError?.(item.id) : undefined}
           />
+          {showCategoryBadge && (
+            <span className="pointer-events-none absolute left-2 top-2 rounded bg-black/85 px-2 py-1 text-[9px] font-extrabold uppercase tracking-wider text-white ring-1 ring-white/10">
+              {item.category === 'tv' ? 'TV SHOW' : item.category}
+            </span>
+          )}
         </div>
         <div className="mt-2.5 px-0.5">
           <h4 className="font-semibold text-white text-xs sm:text-sm truncate group-hover:text-rose-400 transition-colors">

@@ -13,6 +13,8 @@ export interface TMDBRuntimeBounds {
   language?: string;
   minVoteCount?: number;
   genreMatchMode?: 'any' | 'all';
+  personIds?: number[];
+  keywordIds?: number[];
 }
 
 export function buildTMDBDiscoverUrl(
@@ -21,10 +23,12 @@ export function buildTMDBDiscoverUrl(
   page: number,
   bounds?: TMDBRuntimeBounds,
 ): string {
-  const params = new URLSearchParams({ api_key: apiKey, page: String(page), sort_by: 'popularity.desc' });
+  const params = new URLSearchParams({ api_key: apiKey, page: String(page), sort_by: 'popularity.desc', include_adult: 'false' });
   if (bounds?.min !== undefined) params.set('with_runtime.gte', String(bounds.min));
   if (bounds?.max !== undefined) params.set('with_runtime.lte', String(bounds.max));
-  if (bounds?.genreIds?.length) params.set('with_genres', bounds.genreIds.join(bounds.genreMatchMode === 'all' ? ',' : '|'));
+  if (bounds?.genreIds?.length) params.set('with_genres', [...new Set(bounds.genreIds)].join(bounds.genreMatchMode === 'all' ? ',' : '|'));
+  if (bounds?.personIds?.length) params.set('with_people', [...new Set(bounds.personIds)].join('|'));
+  if (bounds?.keywordIds?.length) params.set('with_keywords', [...new Set(bounds.keywordIds)].join('|'));
   if (bounds?.minRating !== undefined && bounds.minRating > 0) {
     params.set('vote_average.gte', String(bounds.minRating));
   }

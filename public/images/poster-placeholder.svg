@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 900" role="img" aria-label="Poster artwork unavailable">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1c2230"/><stop offset="1" stop-color="#090b11"/></linearGradient>
+    <radialGradient id="glow" cx="50%" cy="38%" r="55%"><stop offset="0" stop-color="#be123c" stop-opacity=".42"/><stop offset="1" stop-color="#be123c" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="600" height="900" fill="url(#bg)"/><rect width="600" height="900" fill="url(#glow)"/>
+  <rect x="202" y="310" width="196" height="196" rx="42" fill="#be123c"/>
+  <circle cx="300" cy="408" r="61" fill="none" stroke="#fff" stroke-width="12"/><circle cx="300" cy="408" r="25" fill="#fff"/>
+  <text x="300" y="590" fill="#fff" font-family="Arial,sans-serif" font-size="28" font-weight="700" text-anchor="middle">ARTWORK UNAVAILABLE</text>
+  <text x="300" y="632" fill="#9ca3af" font-family="Arial,sans-serif" font-size="20" text-anchor="middle">Watchtowr</text>
+</svg>

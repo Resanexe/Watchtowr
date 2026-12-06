@@ -3,6 +3,7 @@ import type { NextConfig } from 'next';
 const nextConfig: NextConfig = {
   images: {
     localPatterns: [
+      { pathname: '/images/poster-placeholder.svg' },
       { pathname: '/images/categories/**', search: '?v=2' },
     ],
     remotePatterns: [

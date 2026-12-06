@@ -21,7 +21,7 @@ const ALL_SECTIONS: CatalogSection[] = [
   ...SECTIONS,
   'hidden-gems',
   'quick-picks',
-  'new-upcoming',
+  'upcoming',
   'because-you-like',
   'fresh-discoveries',
   'one-season-binge',
@@ -42,7 +42,7 @@ const SECTION_LABELS: Record<CatalogSection, string> = {
   'recently-added': 'Recently Added',
   'hidden-gems': 'Hidden Gems',
   'quick-picks': 'Quick Picks',
-  'new-upcoming': 'New & Upcoming',
+  upcoming: 'Upcoming',
   'because-you-like': 'Because You Like…',
   'fresh-discoveries': 'Fresh Discoveries',
   'one-season-binge': 'One-Season Binge',
@@ -95,13 +95,13 @@ function CollectionContent() {
   const myList = useStoredValue(STORAGE_KEYS.myList, EMPTY_MY_LIST);
   const reviews = useStoredValue(STORAGE_KEYS.reviews, EMPTY_REVIEWS);
   const feedback = useStoredValue(STORAGE_KEYS.feedback, EMPTY_FEEDBACK);
-  const becauseGenre = useMemo(() => {
-    if (preferences.preferredGenres[0]) return preferences.preferredGenres[0];
+  const becauseGenres = useMemo(() => {
+    if (preferences.preferredGenres.length) return preferences.preferredGenres;
     const counts = new Map<string, number>();
     reviews.filter(review => review.rating >= 4).forEach(review =>
       (review.genres || []).forEach(genre => counts.set(genre, (counts.get(genre) || 0) + 1))
     );
-    return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([genre]) => genre);
   }, [preferences.preferredGenres, reviews]);
 
   useEffect(() => {
@@ -123,9 +123,9 @@ function CollectionContent() {
 
   const rankedItems = useMemo(() => {
     if (section === 'because-you-like') {
-      if (!becauseGenre) return [];
+      if (!becauseGenres.length) return [];
       return scoreAndRankRecommendations(items, preferences, myList, reviews, feedback)
-        .filter(item => genreMatches(becauseGenre, [...item.genres, ...(item.genreTags || [])]));
+        .filter(item => becauseGenres.some(genre => genreMatches(genre, [...item.genres, ...(item.genreTags || [])])));
     }
     if (section === 'fresh-discoveries') {
       const seenIds = new Set([
@@ -158,7 +158,7 @@ function CollectionContent() {
       }
     }
     return diversified;
-  }, [becauseGenre, category, feedback, items, myList, preferences, reviews, section]);
+  }, [becauseGenres, category, feedback, items, myList, preferences, reviews, section]);
 
   const visibleItems = useMemo(() => {
     const ignoredIds = new Set(feedback.filter(item => item.type === 'not_interested').map(item => item.mediaId));
@@ -211,8 +211,8 @@ function CollectionContent() {
                 ? 'Well-rated titles with lower source popularity, ranked within each category.'
                 : section === 'quick-picks'
                   ? 'Movies up to 2 hours, episodes up to 30 minutes, or games estimated at 10 hours or less. Unknown lengths are omitted.'
-                  : section === 'new-upcoming'
-                    ? 'Titles released in the last year and upcoming titles identified by their source.'
+                  : section === 'upcoming'
+                    ? 'Titles with a future release date or an upcoming source status.'
                     : section === 'because-you-like'
                       ? 'Titles matching your preferred genres, ranked with your recommendation signals.'
                       : section === 'fresh-discoveries'

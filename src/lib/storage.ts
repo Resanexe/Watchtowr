@@ -37,11 +37,44 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   discoveryLevel: 0.3,
 };
 
-export function normalizePreferences(preferences: UserPreferences): UserPreferences {
+export function normalizePreferences(preferences: Partial<UserPreferences> | null | undefined): UserPreferences {
+  const source = preferences && typeof preferences === 'object' ? preferences : {};
+  const categories: MediaCategory[] = ['movie', 'tv', 'anime', 'game'];
+  const moods = [
+    'Chilling / Cozy', 'Adrenaline / Thrill', 'Mind-Bending', 'Dark & Gritty',
+    'Feel-Good / Uplifting', 'Epic Adventure', 'Emotional / Tearjerker',
+    'Laugh-Out-Loud', 'Romantic Escape', 'Suspense & Mystery', 'Spooky / Supernatural',
+    'Family Night', 'Underdog & Inspiring', 'Competitive & Sporty', 'Creative & Relaxing',
+    'Crime & Heist', 'Historical & Grand', 'Hopeful & Inspiring', 'Survival Mode',
+    'Tactical & Strategic', 'Mythic & Magical', 'Chaotic Fun', 'Nostalgic',
+    'Isekai Escape', 'Exploration & Wonder',
+  ] as const;
+  const stringArray = (value: unknown, fallback: string[]) =>
+    Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : fallback;
+  const preferredCategories = Array.isArray(source.preferredCategories)
+    ? source.preferredCategories.filter((category): category is MediaCategory => categories.includes(category))
+    : DEFAULT_PREFERENCES.preferredCategories;
+  const preferredMoods = Array.isArray(source.preferredMoods)
+    ? source.preferredMoods.filter((mood): mood is UserPreferences['preferredMoods'][number] => moods.includes(mood))
+    : DEFAULT_PREFERENCES.preferredMoods;
+  const rawMinRating = typeof source.minRating === 'number' && Number.isFinite(source.minRating)
+    ? source.minRating
+    : DEFAULT_PREFERENCES.minRating;
+  const rawDiscoveryLevel = typeof source.discoveryLevel === 'number' && Number.isFinite(source.discoveryLevel)
+    ? source.discoveryLevel
+    : DEFAULT_PREFERENCES.discoveryLevel;
+  const rawMaxTime = source.maxAvailableTimeMinutes;
+
   return {
-    ...DEFAULT_PREFERENCES,
-    ...preferences,
-    minRating: preferences.minRating > 5 ? preferences.minRating / 2 : preferences.minRating,
+    preferredCategories,
+    preferredGenres: stringArray(source.preferredGenres, DEFAULT_PREFERENCES.preferredGenres),
+    dislikedGenres: stringArray(source.dislikedGenres, DEFAULT_PREFERENCES.dislikedGenres),
+    preferredMoods,
+    minRating: Math.max(0, Math.min(5, rawMinRating > 5 ? rawMinRating / 2 : rawMinRating)),
+    maxAvailableTimeMinutes: typeof rawMaxTime === 'number' && Number.isFinite(rawMaxTime) && rawMaxTime > 0
+      ? rawMaxTime
+      : undefined,
+    discoveryLevel: Math.max(0, Math.min(1, rawDiscoveryLevel)),
   };
 }
 
@@ -53,6 +86,7 @@ export interface UserSession {
   bio: string;
   avatarColor: ProfileAvatarColor;
   avatarDataUrl?: string;
+  avatarUrl?: string;
 }
 
 export const GUEST_USER: UserSession = {
@@ -73,21 +107,25 @@ export const REGISTERED_DEMO_USER: UserSession = {
   avatarColor: 'violet',
 };
 
-export function normalizeSession(session: Partial<UserSession>): UserSession {
+export function normalizeSession(session: Partial<UserSession> | null | undefined): UserSession {
+  const source = session && typeof session === 'object' ? session : {};
   const validAvatarColors: ProfileAvatarColor[] = ['rose', 'violet', 'blue', 'emerald', 'amber'];
   return {
     ...GUEST_USER,
-    ...session,
-    username: typeof session.username === 'string' ? session.username : GUEST_USER.username,
-    displayName: typeof session.displayName === 'string' ? session.displayName : GUEST_USER.displayName,
-    bio: typeof session.bio === 'string' ? session.bio : GUEST_USER.bio,
-    avatarColor: validAvatarColors.includes(session.avatarColor as ProfileAvatarColor)
-      ? session.avatarColor as ProfileAvatarColor
+    ...source,
+    username: typeof source.username === 'string' ? source.username : GUEST_USER.username,
+    displayName: typeof source.displayName === 'string' ? source.displayName : GUEST_USER.displayName,
+    bio: typeof source.bio === 'string' ? source.bio : GUEST_USER.bio,
+    avatarColor: validAvatarColors.includes(source.avatarColor as ProfileAvatarColor)
+      ? source.avatarColor as ProfileAvatarColor
       : GUEST_USER.avatarColor,
-    avatarDataUrl: typeof session.avatarDataUrl === 'string'
-      && session.avatarDataUrl.length <= 350_000
-      && /^data:image\/(?:jpeg|png|webp);base64,/.test(session.avatarDataUrl)
-      ? session.avatarDataUrl
+    avatarDataUrl: typeof source.avatarDataUrl === 'string'
+      && source.avatarDataUrl.length <= 350_000
+      && /^data:image\/(?:jpeg|png|webp);base64,/.test(source.avatarDataUrl)
+      ? source.avatarDataUrl
+      : undefined,
+    avatarUrl: typeof source.avatarUrl === 'string' && /^https:\/\//.test(source.avatarUrl)
+      ? source.avatarUrl
       : undefined,
   };
 }
@@ -200,15 +238,18 @@ export function saveStoredReview(
   rating: number,
   reviewText?: string,
   genres: string[] = [],
+  reviewId?: string,
 ): UserReview[] {
   if (!isClient) return [];
   const reviews = getStoredReviews();
   const now = new Date().toISOString();
-  const existingIdx = reviews.findIndex(r => r.mediaId === mediaId);
+  const existingIdx = reviewId ? reviews.findIndex(r => r.id === reviewId && r.mediaId === mediaId) : -1;
 
   if (existingIdx >= 0) {
     reviews[existingIdx] = {
       ...reviews[existingIdx],
+      title,
+      category,
       rating,
       genres: genres.length ? genres : reviews[existingIdx].genres,
       reviewText,
@@ -216,7 +257,7 @@ export function saveStoredReview(
     };
   } else {
     reviews.unshift({
-      id: `rev-${Date.now()}`,
+      id: createReviewId(),
       mediaId,
       category,
       title,
@@ -243,7 +284,7 @@ export function saveStoredRating(
   if (!isClient) return [];
   const reviews = getStoredReviews();
   const now = new Date().toISOString();
-  const existingIdx = reviews.findIndex(review => review.mediaId === mediaId);
+  const existingIdx = reviews.findIndex(review => review.mediaId === mediaId && !review.reviewText?.trim());
 
   if (existingIdx >= 0) {
     reviews[existingIdx] = {
@@ -254,7 +295,7 @@ export function saveStoredRating(
     };
   } else {
     reviews.unshift({
-      id: `rev-${Date.now()}`,
+      id: createReviewId(),
       mediaId,
       category,
       title,
@@ -268,6 +309,11 @@ export function saveStoredRating(
   localStorage.setItem(REVIEWS_KEY, JSON.stringify(reviews));
   notifyStorageChange(REVIEWS_KEY);
   return reviews;
+}
+
+function createReviewId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  return `review-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 export function deleteStoredReview(mediaId: string): UserReview[] {

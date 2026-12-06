@@ -5,23 +5,26 @@ import { WATCHTOWR_CATALOG } from '@/lib/mock-data';
 import {
   fetchTrendingMovies, fetchTopRatedMovies, fetchRecentlyAddedMovies, fetchTrendingTV, fetchTopRatedTV, fetchRecentlyAddedTV,
   fetchTMDBDetails, fetchTMDBSeasonEpisodes, fetchTrendingMoviesPage, fetchTrendingTVPage,
-  fetchAnimatedMovies, fetchAnimatedTVShows, isAnimationTitle,
+  fetchAnimatedMovies, fetchAnimatedTVShows, isJapaneseAnimeTitle, fetchUpcomingTMDB,
   searchTMDBMovies, searchTMDBTV,
+  resolveTMDBDiscoverIds,
 } from '@/lib/tmdb';
 import type { TMDBRuntimeBounds } from '@/lib/tmdb-query';
-import { fetchTrendingAnime, fetchTopRatedAnime, fetchRecentlyAddedAnime, fetchAnimeDetails, searchAnime } from '@/lib/anilist';
-import { fetchTrendingGames, fetchTopRatedGames, fetchRecentlyAddedGames, fetchGameDetails, searchGames } from '@/lib/rawg';
+import { fetchTrendingAnime, fetchTopRatedAnime, fetchRecentlyAddedAnime, fetchUpcomingAnime, fetchAnimeDetails, searchAnime } from '@/lib/anilist';
+import { fetchTrendingGames, fetchTopRatedGames, fetchRecentlyAddedGames, fetchUpcomingGames, fetchGameDetails, searchGames } from '@/lib/rawg';
+import { isAdultMedia } from '@/lib/safe-content';
 
 export const MEDIA_CATEGORIES: MediaCategory[] = ['movie', 'tv', 'anime', 'game'];
 
 function fallbackItems(category: MediaCategory): MediaItem[] {
-  return WATCHTOWR_CATALOG.filter(item => item.category === category);
+  return WATCHTOWR_CATALOG.filter(item => item.category === category && !isAdultMedia(item)
+    && !((category === 'movie' || category === 'tv') && isJapaneseAnimeTitle(item)));
 }
 
-function excludeAnimation(category: MediaCategory, items: MediaItem[]): MediaItem[] {
+function excludeJapaneseAnime(category: MediaCategory, items: MediaItem[]): MediaItem[] {
   return category === 'movie' || category === 'tv'
-    ? items.filter(item => !isAnimationTitle(item))
-    : items;
+    ? items.filter(item => !isJapaneseAnimeTitle(item) && !isAdultMedia(item))
+    : items.filter(item => !isAdultMedia(item));
 }
 
 function tmdbRuntimeBounds(filters?: FilterState): TMDBRuntimeBounds | undefined {
@@ -43,6 +46,7 @@ function tmdbRuntimeBounds(filters?: FilterState): TMDBRuntimeBounds | undefined
     !mins.length && !maxes.length && !genreIds.length && !statusIds?.length
     && !filters.minRating && filters.maxRating >= 5 && !filters.releaseYearMin
     && !filters.releaseYearMax && !filters.language && !filters.minVoteCount
+    && !filters.creatorQuery && !filters.tagQuery
   ) {
     return undefined;
   }
@@ -59,6 +63,8 @@ function tmdbRuntimeBounds(filters?: FilterState): TMDBRuntimeBounds | undefined
     releaseYearMax: filters.releaseYearMax,
     language: filters.language,
     minVoteCount: filters.minVoteCount,
+    personIds: undefined,
+    keywordIds: undefined,
   };
 }
 
@@ -121,15 +127,27 @@ async function getProviderItems(category: MediaCategory, page: number, filters?:
     case 'anime': items = await fetchTrendingAnime(page, 24); break;
     case 'game': items = await fetchTrendingGames(page, 24); break;
   }
-  return excludeAnimation(category, items);
+  return excludeJapaneseAnime(category, items);
 }
 
 async function getSearchProviderPage(category: MediaCategory, page: number, filters: FilterState) {
   if (category === 'movie') {
-    return fetchTrendingMoviesPage(page, 24, tmdbRuntimeBounds(filters));
+    const [personIds, keywordIds] = await Promise.all([
+      filters.creatorQuery ? resolveTMDBDiscoverIds('person', filters.creatorQuery) : Promise.resolve(undefined),
+      filters.tagQuery ? resolveTMDBDiscoverIds('keyword', filters.tagQuery) : Promise.resolve(undefined),
+    ]);
+    if ((personIds && !personIds.length) || (keywordIds && !keywordIds.length)) return { items: [], available: true };
+    const result = await fetchTrendingMoviesPage(page, 24, { ...tmdbRuntimeBounds(filters), personIds, keywordIds });
+    return { ...result, items: excludeJapaneseAnime(category, result.items) };
   }
   if (category === 'tv') {
-    return fetchTrendingTVPage(page, 24, tmdbRuntimeBounds(filters));
+    const [personIds, keywordIds] = await Promise.all([
+      filters.creatorQuery ? resolveTMDBDiscoverIds('person', filters.creatorQuery) : Promise.resolve(undefined),
+      filters.tagQuery ? resolveTMDBDiscoverIds('keyword', filters.tagQuery) : Promise.resolve(undefined),
+    ]);
+    if ((personIds && !personIds.length) || (keywordIds && !keywordIds.length)) return { items: [], available: true };
+    const result = await fetchTrendingTVPage(page, 24, { ...tmdbRuntimeBounds(filters), personIds, keywordIds });
+    return { ...result, items: excludeJapaneseAnime(category, result.items) };
   }
   const items = await getProviderItems(category, page);
   return { items, available: items.length > 0 };
@@ -181,7 +199,7 @@ export async function searchAllCatalogs(query: string, requestedPage = 1): Promi
   }
 
   return {
-    items: [...new Map(items.map(item => [item.id, item])).values()],
+    items: uniqueItems(items),
     hasMore: results.some(result => result.available && result.hasMore),
     page,
     unavailableCategories,
@@ -227,7 +245,9 @@ export async function searchCatalog(
   category: MediaCategory,
   filters: FilterState,
   cursor?: string | null,
+  resultLimit = DISCOVER_PAGE_SIZE,
 ): Promise<CatalogSearchPage> {
+  const pageLimit = Math.max(1, Math.min(DISCOVER_PAGE_SIZE, Math.floor(resultLimit)));
   const parsedCursor = parseCursor(cursor);
   let page = parsedCursor.page;
   let offset = parsedCursor.offset;
@@ -245,13 +265,15 @@ export async function searchCatalog(
       // TMDB's list payload does not include status, but the discover request
       // above applies it at the source before this local pass.
       seriesStatus: undefined,
+      creatorQuery: undefined,
+      tagQuery: undefined,
     }
     : filters;
 
   if (fallbackOffset !== undefined) {
     const fallback = filterCatalog(fallbackItems(category), filters, []);
     const sortedFallback = sortCatalog(fallback, filters.sortBy);
-    const items = sortedFallback.slice(fallbackOffset, fallbackOffset + DISCOVER_PAGE_SIZE);
+    const items = sortedFallback.slice(fallbackOffset, fallbackOffset + pageLimit);
     const nextOffset = fallbackOffset + items.length;
     const hasMore = nextOffset < fallback.length;
     return {
@@ -270,9 +292,9 @@ export async function searchCatalog(
       const fallback = filterCatalog(fallbackItems(category), filters, []);
       const sortedFallback = sortCatalog(fallback, filters.sortBy);
       return {
-        items: sortedFallback.slice(0, DISCOVER_PAGE_SIZE),
-        hasMore: fallback.length > DISCOVER_PAGE_SIZE,
-        nextCursor: fallback.length > DISCOVER_PAGE_SIZE ? `fallback:${DISCOVER_PAGE_SIZE}` : null,
+        items: sortedFallback.slice(0, pageLimit),
+        hasMore: fallback.length > pageLimit,
+        nextCursor: fallback.length > pageLimit ? `fallback:${pageLimit}` : null,
         isFallback: true,
       };
     }
@@ -283,9 +305,9 @@ export async function searchCatalog(
 
     for (let index = offset; index < providerItems.length; index += 1) {
       const item = providerItems[index];
-      if (!(tmdbDurationFilter && isAnimationTitle(item)) && filterCatalog([item], localFilters, []).length > 0) matches.push(item);
+      if (filterCatalog([item], localFilters, []).length > 0) matches.push(item);
 
-      if (matches.length >= DISCOVER_PAGE_SIZE) {
+      if (matches.length >= pageLimit) {
         const nextOffset = index + 1;
         const atEndOfProviderPage = nextOffset >= providerItems.length;
         const hasMore = atEndOfProviderPage
@@ -319,6 +341,64 @@ export async function searchCatalog(
   };
 }
 
+const UNIFIED_DISCOVER_PAGE_SIZE = 12;
+
+function parseUnifiedDiscoverCursor(cursor?: string | null): Partial<Record<MediaCategory, string | null>> {
+  if (!cursor || cursor.length > 1200) return {};
+  try {
+    const parsed: unknown = JSON.parse(cursor);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const value = parsed as Record<string, unknown>;
+    return Object.fromEntries(MEDIA_CATEGORIES.map(category => [
+      category,
+      typeof value[category] === 'string' ? value[category] as string : null,
+    ]));
+  } catch {
+    return {};
+  }
+}
+
+/** Search all provider catalogs independently, then interleave their matches. */
+export async function searchCatalogAcrossCategories(
+  filters: FilterState,
+  cursor?: string | null,
+): Promise<CatalogSearchPage> {
+  const cursorByCategory = parseUnifiedDiscoverCursor(cursor);
+  const pages = await Promise.all(MEDIA_CATEGORIES.map(category =>
+    searchCatalog(
+      category,
+      { ...filters, category },
+      cursorByCategory[category],
+      UNIFIED_DISCOVER_PAGE_SIZE,
+    )
+  ));
+
+  const items: MediaItem[] = [];
+  for (let index = 0; index < Math.max(0, ...pages.map(page => page.items.length)); index += 1) {
+    for (const page of pages) {
+      if (page.items[index]) items.push(page.items[index]);
+    }
+  }
+
+  const orderedItems = filters.sortBy === 'recommended'
+    ? items
+    : sortCatalog(items, filters.sortBy);
+  const hasMore = pages.some(page => page.hasMore);
+  const nextCursor = hasMore
+    ? JSON.stringify(Object.fromEntries(MEDIA_CATEGORIES.map((category, index) => [
+      category,
+      pages[index].hasMore ? pages[index].nextCursor : null,
+    ])))
+    : null;
+
+  return {
+    items: [...new Map(orderedItems.map(item => [item.id, item])).values()],
+    hasMore,
+    nextCursor,
+    isFallback: pages.some(page => page.isFallback),
+  };
+}
+
 export async function getCatalog(category: MediaCategory, page = 1) {
   const items = await getProviderItems(category, page);
   if (items.length > 0) return { items, isFallback: false };
@@ -327,16 +407,32 @@ export async function getCatalog(category: MediaCategory, page = 1) {
 }
 
 function uniqueItems(items: MediaItem[]): MediaItem[] {
-  return [...new Map(items.map(item => [item.id, item])).values()];
+  return [...new Map(items.filter(item => !isAdultMedia(item)
+    && !((item.category === 'movie' || item.category === 'tv') && isJapaneseAnimeTitle(item)))
+    .map(item => [item.id, item])).values()];
 }
 
-function isRecentOrUpcoming(item: MediaItem): boolean {
+async function fetchFirstTwoPages(fetchPage: (page: number) => Promise<MediaItem[]>): Promise<MediaItem[]> {
+  const [first, second] = await Promise.all([fetchPage(1), fetchPage(2)]);
+  return uniqueItems([...first, ...second]);
+}
+
+async function fetchUpcomingItems(category: MediaCategory, page: number): Promise<MediaItem[]> {
+  switch (category) {
+    case 'movie': return uniqueItems(excludeJapaneseAnime(category, await fetchUpcomingTMDB('movie', page, 24)));
+    case 'tv': return uniqueItems(excludeJapaneseAnime(category, await fetchUpcomingTMDB('tv', page, 24)));
+    case 'anime': return uniqueItems((await fetchUpcomingAnime(page, 24)).filter(isUpcoming));
+    case 'game': return uniqueItems((await fetchUpcomingGames(page, 24)).filter(isUpcoming));
+  }
+}
+
+function isUpcoming(item: MediaItem): boolean {
   if (item.seriesStatus === 'Upcoming') return true;
   const rawDate = item.releaseDate || (item.releaseYear ? `${item.releaseYear}-01-01` : '');
   if (!rawDate) return false;
   const timestamp = Date.parse(rawDate);
   if (!Number.isFinite(timestamp)) return false;
-  return timestamp >= Date.now() - 365 * 24 * 60 * 60 * 1000;
+  return timestamp > Date.now();
 }
 
 async function fetchQuickPickItems(category: MediaCategory, page: number): Promise<{ items: MediaItem[]; hasMore: boolean }> {
@@ -344,11 +440,11 @@ async function fetchQuickPickItems(category: MediaCategory, page: number): Promi
   switch (category) {
     case 'movie':
       // TMDB applies this runtime constraint at the source; list payloads omit the actual runtime.
-      items = excludeAnimation(category, await fetchTrendingMovies(page, 24, { max: 120 }));
+      items = excludeJapaneseAnime(category, await fetchTrendingMovies(page, 24, { max: 120 }));
       return { items, hasMore: items.length >= 20 };
     case 'tv':
       // TMDB applies this per-episode runtime constraint at the source.
-      items = excludeAnimation(category, await fetchTrendingTV(page, 24, { max: 30 }));
+      items = excludeJapaneseAnime(category, await fetchTrendingTV(page, 24, { max: 30 }));
       return { items, hasMore: items.length >= 20 };
     case 'anime':
       items = await fetchTrendingAnime(page, 24);
@@ -366,7 +462,7 @@ async function fetchOneSeasonItems(category: MediaCategory, candidates: MediaIte
   }
   if (category !== 'tv') return [];
 
-  const details = await Promise.all(candidates.slice(0, 4).map(item => fetchTMDBDetails(item.externalId, true)));
+  const details = await Promise.all(candidates.slice(0, 8).map(item => fetchTMDBDetails(item.externalId, true)));
   return details.filter((item): item is MediaItem => Boolean(
     item && item.seriesStatus === 'Completed' && item.seasonCount === 1
   ));
@@ -389,24 +485,36 @@ export async function getCategoryFeed(category: MediaCategory) {
   switch (category) {
     case 'movie':
       [trending, top, recent, quickPicks] = await Promise.all([
-        getProviderItems('movie', 1), fetchTopRatedItems('movie', 1), fetchRecentlyAddedItems('movie', 1),
-        fetchQuickPickItems(category, 1).then(result => result.items),
+        fetchFirstTwoPages(page => getProviderItems('movie', page)),
+        fetchFirstTwoPages(page => fetchTopRatedItems('movie', page)),
+        fetchFirstTwoPages(page => fetchRecentlyAddedItems('movie', page)),
+        fetchFirstTwoPages(page => fetchQuickPickItems(category, page).then(result => result.items)),
       ]);
       break;
     case 'tv':
       [trending, top, recent, quickPicks] = await Promise.all([
-        getProviderItems('tv', 1), fetchTopRatedItems('tv', 1), fetchRecentlyAddedItems('tv', 1),
-        fetchQuickPickItems(category, 1).then(result => result.items),
+        fetchFirstTwoPages(page => getProviderItems('tv', page)),
+        fetchFirstTwoPages(page => fetchTopRatedItems('tv', page)),
+        fetchFirstTwoPages(page => fetchRecentlyAddedItems('tv', page)),
+        fetchFirstTwoPages(page => fetchQuickPickItems(category, page).then(result => result.items)),
       ]);
       oneSeasonBinge = await fetchOneSeasonItems(category, uniqueItems([...trending, ...top]));
       break;
     case 'anime':
-      [trending, top, recent] = await Promise.all([fetchTrendingAnime(1, 24), fetchTopRatedAnime(1, 24), fetchRecentlyAddedAnime(1, 24)]);
+      [trending, top, recent] = await Promise.all([
+        fetchFirstTwoPages(page => fetchTrendingAnime(page, 24)),
+        fetchFirstTwoPages(page => fetchTopRatedAnime(page, 24)),
+        fetchFirstTwoPages(page => fetchRecentlyAddedAnime(page, 24)),
+      ]);
       quickPicks = trending.filter(item => item.runtimeMinutes !== undefined && item.runtimeMinutes <= 30);
       oneSeasonBinge = await fetchOneSeasonItems(category, uniqueItems([...trending, ...top]));
       break;
     case 'game':
-      [trending, top, recent] = await Promise.all([fetchTrendingGames(1, 24), fetchTopRatedGames(1, 24), fetchRecentlyAddedGames(1, 24)]);
+      [trending, top, recent] = await Promise.all([
+        fetchFirstTwoPages(page => fetchTrendingGames(page, 24)),
+        fetchFirstTwoPages(page => fetchTopRatedGames(page, 24)),
+        fetchFirstTwoPages(page => fetchRecentlyAddedGames(page, 24)),
+      ]);
       quickPicks = trending.filter(item => item.gamePlaytimeHours !== undefined && item.gamePlaytimeHours <= 10);
       break;
   }
@@ -425,13 +533,15 @@ export async function getCategoryFeed(category: MediaCategory) {
       ? trending.filter(item => item.seriesStatus === 'Completed' && item.episodeCount !== undefined && item.episodeCount <= 13)
       : [];
   }
-  const unique = (items: MediaItem[]) => [...new Map(items.map(item => [item.id, item])).values()];
+  const unique = uniqueItems;
   trending = unique(trending);
   top = unique(top);
   const availablePicks = trending.length ? trending : top;
 
   return {
-    picksForYou: availablePicks,
+    // Give the client a broader pool to personalize instead of reusing the
+    // exact same trending rows for both the Picks and Trending shelves.
+    picksForYou: uniqueItems([...trending, ...top]),
     trendingNow: availablePicks,
     topRated: top,
     recentlyAdded: [...recent].sort((a, b) =>
@@ -441,12 +551,12 @@ export async function getCategoryFeed(category: MediaCategory) {
       ? getHiddenGems(uniqueItems([...top, ...trending, ...recent]), true)
       : getHiddenGems(uniqueItems([...top, ...trending, ...recent])),
     quickPicks: uniqueItems(quickPicks),
-    newUpcoming: uniqueItems([...recent, ...trending].filter(isRecentOrUpcoming)).sort((a, b) =>
+    upcoming: uniqueItems(await fetchFirstTwoPages(page => fetchUpcomingItems(category, page))).sort((a, b) =>
       (b.releaseDate || `${b.releaseYear}-01-01`).localeCompare(a.releaseDate || `${a.releaseYear}-01-01`)
     ),
     oneSeasonBinge: uniqueItems(oneSeasonBinge),
-    animatedMovies: category === 'movie' ? await fetchAnimatedMovies(1, 24) : [],
-    animatedTVShows: category === 'tv' ? (await fetchAnimatedTVShows(1, 24)).items : [],
+    animatedMovies: category === 'movie' ? uniqueItems(await fetchAnimatedMovies(1, 24)) : [],
+    animatedTVShows: category === 'tv' ? uniqueItems((await fetchAnimatedTVShows(1, 24)).items) : [],
     isFallback,
   };
 }
@@ -460,8 +570,8 @@ export interface HomepageSectionPage {
 
 async function fetchTopRatedItems(category: MediaCategory, page: number): Promise<MediaItem[]> {
   switch (category) {
-    case 'movie': return excludeAnimation(category, await fetchTopRatedMovies(page, 24));
-    case 'tv': return excludeAnimation(category, await fetchTopRatedTV(page, 24));
+    case 'movie': return excludeJapaneseAnime(category, await fetchTopRatedMovies(page, 24));
+    case 'tv': return excludeJapaneseAnime(category, await fetchTopRatedTV(page, 24));
     case 'anime': return fetchTopRatedAnime(page, 24);
     case 'game': return fetchTopRatedGames(page, 24);
   }
@@ -469,8 +579,8 @@ async function fetchTopRatedItems(category: MediaCategory, page: number): Promis
 
 async function fetchRecentlyAddedItems(category: MediaCategory, page: number): Promise<MediaItem[]> {
   switch (category) {
-    case 'movie': return excludeAnimation(category, await fetchRecentlyAddedMovies(page, 24));
-    case 'tv': return excludeAnimation(category, await fetchRecentlyAddedTV(page, 24));
+    case 'movie': return excludeJapaneseAnime(category, await fetchRecentlyAddedMovies(page, 24));
+    case 'tv': return excludeJapaneseAnime(category, await fetchRecentlyAddedTV(page, 24));
     case 'anime': return fetchRecentlyAddedAnime(page, 24);
     case 'game': return fetchRecentlyAddedGames(page, 24);
   }
@@ -514,13 +624,9 @@ async function getCategorySectionPage(
     const quickPage = await fetchQuickPickItems(category, page);
     items = quickPage.items;
     hasMore = quickPage.hasMore;
-  } else if (section === 'new-upcoming') {
-    const [recent, trending] = await Promise.all([
-      fetchRecentlyAddedItems(category, page),
-      getProviderItems(category, page),
-    ]);
-    items = uniqueItems([...recent, ...trending]).filter(isRecentOrUpcoming);
-    hasMore = recent.length >= providerPageSize || trending.length >= providerPageSize;
+  } else if (section === 'upcoming') {
+    items = await fetchUpcomingItems(category, page);
+    hasMore = items.length >= providerPageSize;
   } else if (section === 'one-season-binge') {
     const [trending, topRated] = await Promise.all([getProviderItems(category, page), fetchTopRatedItems(category, page)]);
     const candidates = uniqueItems([...trending, ...topRated]);
@@ -557,7 +663,7 @@ async function getCategorySectionPage(
       || ((item.category === 'tv' || item.category === 'anime') && item.runtimeMinutes !== undefined && item.runtimeMinutes <= 30)
       || (item.category === 'game' && item.gamePlaytimeHours !== undefined && item.gamePlaytimeHours <= 10)
     );
-    else if (section === 'new-upcoming') items = fallback.filter(isRecentOrUpcoming);
+    else if (section === 'upcoming') items = fallback.filter(isUpcoming);
     else if (section === 'one-season-binge') items = await fetchOneSeasonItems(category, fallback);
     else items = fallback;
     return { items, hasMore: false, page, isFallback: items.length > 0 };
@@ -579,7 +685,7 @@ export async function getHomepageSectionPage(
     const pages = await Promise.all(providerPages.map(providerPage =>
       getCategorySectionPage(itemCategory, section, providerPage)
     ));
-    const items = [...new Map(pages.flatMap(result => result.items).map(item => [item.id, item])).values()];
+    const items = uniqueItems(pages.flatMap(result => result.items));
     if (section === 'top-rated') items.sort((a, b) => b.externalRating - a.externalRating);
     if (section === 'recently-added') {
       items.sort((a, b) => (b.releaseDate || `${b.releaseYear}-01-01`).localeCompare(a.releaseDate || `${a.releaseYear}-01-01`));
@@ -628,7 +734,10 @@ export async function getTitleDetails(id: string): Promise<MediaItem | null> {
   else if (id.startsWith('tv-')) item = await fetchTMDBDetails(id, true);
   else if (id.startsWith('anime-')) item = await fetchAnimeDetails(id);
   else if (id.startsWith('game-')) item = await fetchGameDetails(id);
-  return item || WATCHTOWR_CATALOG.find(fallback => fallback.id === id) || null;
+  const safeItem = item || WATCHTOWR_CATALOG.find(fallback => fallback.id === id) || null;
+  return safeItem && !isAdultMedia(safeItem) && !((safeItem.category === 'movie' || safeItem.category === 'tv') && isJapaneseAnimeTitle(safeItem))
+    ? safeItem
+    : null;
 }
 
 export async function getTitleEpisodes(id: string, requestedSeason = 1): Promise<EpisodePage | null> {

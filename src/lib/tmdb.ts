@@ -6,6 +6,22 @@ import { deriveMoods } from '@/lib/media-metadata';
 
 const TMDB_API_KEY = process.env.TMDB_API_KEY;
 
+export async function resolveTMDBDiscoverIds(kind: 'person' | 'keyword', query: string): Promise<number[]> {
+  if (!TMDB_API_KEY || !query.trim()) return [];
+  try {
+    const params = new URLSearchParams({ api_key: TMDB_API_KEY, query: query.trim(), page: '1' });
+    const response = await fetch(`https://api.themoviedb.org/3/search/${kind}?${params}`, { next: { revalidate: 3600 } });
+    if (!response.ok) return [];
+    const data = await response.json();
+    return ((data.results || []) as Array<{ id?: number }>).slice(0, 5)
+      .map(result => result.id)
+      .filter((id): id is number => Number.isInteger(id));
+  } catch (error) {
+    console.error(`TMDB ${kind} lookup error:`, error);
+    return [];
+  }
+}
+
 const TMDB_GENRES: Record<number, string> = {
   28: 'Action',
   12: 'Adventure',
@@ -43,6 +59,7 @@ interface TMDBGenre {
 
 interface TMDBMovie {
   id: number;
+  adult?: boolean;
   title?: string;
   original_title?: string;
   overview?: string;
@@ -60,6 +77,7 @@ interface TMDBMovie {
 
 interface TMDBShow {
   id: number;
+  adult?: boolean;
   name?: string;
   original_name?: string;
   overview?: string;
@@ -95,11 +113,12 @@ function formatTMDBMovie(m: TMDBMovie): MediaItem {
     id: `movie-${m.id}`,
     externalId: m.id,
     category: 'movie',
+    adultContent: m.adult === true,
     title: m.title || m.original_title || 'Untitled Movie',
     synopsis: m.overview || 'No synopsis available.',
     posterUrl: m.poster_path
       ? `https://image.tmdb.org/t/p/w500${m.poster_path}`
-      : 'https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=600&q=80',
+      : '/images/poster-placeholder.svg',
     posterIsPlaceholder: !m.poster_path,
     bannerUrl: m.backdrop_path
       ? `https://image.tmdb.org/t/p/original${m.backdrop_path}`
@@ -126,11 +145,12 @@ function formatTMDBTV(t: TMDBShow): MediaItem {
     id: `tv-${t.id}`,
     externalId: t.id,
     category: 'tv',
+    adultContent: t.adult === true,
     title: t.name || t.original_name || 'Untitled Series',
     synopsis: t.overview || 'No synopsis available.',
     posterUrl: t.poster_path
       ? `https://image.tmdb.org/t/p/w500${t.poster_path}`
-      : 'https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=600&q=80',
+      : '/images/poster-placeholder.svg',
     posterIsPlaceholder: !t.poster_path,
     bannerUrl: t.backdrop_path
       ? `https://image.tmdb.org/t/p/original${t.backdrop_path}`
@@ -199,6 +219,29 @@ export async function fetchRecentlyAddedMovies(page = 1, limit = 20): Promise<Me
     return ((data.results || []) as TMDBMovie[]).slice(0, limit).map(formatTMDBMovie);
   } catch (err) {
     console.error('TMDB recent movies error:', err);
+    return [];
+  }
+}
+
+export async function fetchUpcomingTMDB(category: 'movie' | 'tv', page = 1, limit = 24): Promise<MediaItem[]> {
+  if (!TMDB_API_KEY) return [];
+  try {
+    const dateKey = category === 'movie' ? 'primary_release_date.gte' : 'first_air_date.gte';
+    const params = new URLSearchParams({
+      api_key: TMDB_API_KEY,
+      page: String(page),
+      sort_by: category === 'movie' ? 'primary_release_date.asc' : 'first_air_date.asc',
+      include_adult: 'false',
+      [dateKey]: new Date().toISOString().slice(0, 10),
+    });
+    const response = await fetch(`https://api.themoviedb.org/3/discover/${category}?${params}`, { next: { revalidate: 3600 } });
+    if (!response.ok) throw new Error(`TMDB upcoming ${category} error ${response.status}`);
+    const data = await response.json();
+    return category === 'movie'
+      ? ((data.results || []) as TMDBMovie[]).slice(0, limit).map(formatTMDBMovie)
+      : ((data.results || []) as TMDBShow[]).slice(0, limit).map(formatTMDBTV);
+  } catch (error) {
+    console.error(`TMDB upcoming ${category} error:`, error);
     return [];
   }
 }

@@ -87,7 +87,7 @@ export default function HomePage() {
       ),
       hiddenGems: collect('hiddenGems'),
       quickPicks: collect('quickPicks'),
-      newUpcoming: collect('newUpcoming').sort((a, b) =>
+      upcoming: collect('upcoming').sort((a, b) =>
         (b.releaseDate || `${b.releaseYear}-01-01`).localeCompare(a.releaseDate || `${a.releaseYear}-01-01`)
       ),
       oneSeasonBinge: collect('oneSeasonBinge'),
@@ -121,19 +121,21 @@ export default function HomePage() {
     return diversified;
   }, [activeCategory, feeds, preferences, myList, reviews, feedback]);
 
-  const becauseGenre = useMemo(() => {
-    if (preferences.preferredGenres[0]) return preferences.preferredGenres[0];
+  const becauseGenres = useMemo(() => {
+    if (preferences.preferredGenres.length) return preferences.preferredGenres;
     const counts = new Map<string, number>();
     reviews.filter(review => review.rating >= 4).forEach(review =>
       (review.genres || []).forEach(genre => counts.set(genre, (counts.get(genre) || 0) + 1))
     );
-    return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([genre]) => genre);
   }, [preferences.preferredGenres, reviews]);
 
   const becauseYouLikeItems = useMemo(() => {
-    if (!becauseGenre) return [];
-    return rankedItems.filter(item => genreMatches(becauseGenre, [...item.genres, ...(item.genreTags || [])]));
-  }, [becauseGenre, rankedItems]);
+    if (!becauseGenres.length) return [];
+    return rankedItems.filter(item => becauseGenres.some(genre =>
+      genreMatches(genre, [...item.genres, ...(item.genreTags || [])])
+    ));
+  }, [becauseGenres, rankedItems]);
 
   const freshDiscoveryItems = useMemo(() => {
     const seenIds = new Set([
@@ -366,8 +368,8 @@ export default function HomePage() {
           {renderShelf('recently-added', 'Recently Added', feed.recentlyAdded)}
           {renderShelf('hidden-gems', 'Hidden Gems', feed.hiddenGems, 'High-rated, less-seen')}
           {renderShelf('quick-picks', 'Quick Picks', feed.quickPicks, 'Short on time')}
-          {renderShelf('new-upcoming', 'New & Upcoming', feed.newUpcoming)}
-          {renderShelf('because-you-like', `Because You Like ${becauseGenre || 'Your Favorites'}`, becauseYouLikeItems)}
+          {renderShelf('upcoming', 'Upcoming', feed.upcoming)}
+          {renderShelf('because-you-like', `Because You Like ${becauseGenres.slice(0, 2).join(' & ') || 'Your Favorites'}`, becauseYouLikeItems)}
           {renderShelf('fresh-discoveries', 'Fresh Discoveries', freshDiscoveryItems, 'New to your lists')}
           {renderShelf('one-season-binge', 'One-Season Binge', feed.oneSeasonBinge)}
           {activeCategory === 'movie' && renderShelf('animated-movies', 'Animated Movies', feed.animatedMovies, 'All animation films')}

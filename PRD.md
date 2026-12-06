@@ -3,15 +3,15 @@
 **Prepared by:** Hossain MD Siam  
 **Student ID:** 202409010735  
 **Supervisor / Lecturer:** Jibril Mohamed Hassan  
-**Version:** 1.9
+**Version:** 2.1
 **Status:** Working draft for student and lecturer review  
-**Last updated:** 7 November 2026
+**Last updated:** 7 December 2026
 
 ## 1. Executive summary
 
 Watchtowr is a web application for discovering games, anime, movies, and television shows in one place. It combines cross-category browsing, search, metadata-based filters, title details, and a transparent recommendation score. The project aims to help people decide what to watch or play based on their interests, mood, available time, and discovery preferences.
 
-The current application is a functional prototype built with Next.js, React, and TypeScript. It retrieves catalog data from AniList, TMDB, and RAWG through server-side code, with sample catalog data as a fallback. Preferences, MyList entries, ratings, reviews, and feedback are currently stored in the browser. The prototype does not yet provide real user registration, server-backed accounts, or shared cloud persistence; those remain development work before any production or multi-device claim.
+The current application is a functional prototype built with Next.js, React, and TypeScript. It retrieves catalog data from AniList, TMDB, and RAWG through server-side code, with sample catalog data as a fallback. Project 2 adds Supabase authentication and account-backed data features alongside the existing guest/local experience. The account foundation, guest-data merge, immediate review/rating synchronization, and public title review feed are implemented in the repository; the public-review database migration and live end-to-end behavior still require verification in the configured Supabase project.
 
 This document defines the product goal, users, requirements, acceptance criteria, implementation phases, and evaluation plan. API availability, provider terms, user research, and academic evaluation targets must be confirmed during development with the supervisor.
 
@@ -42,7 +42,7 @@ Give users one convenient place to discover entertainment across four categories
 | User type | Needs | Access |
 | --- | --- | --- |
 | Guest | Browse and search titles, explore categories, apply filters, view details, and see general suggestions | No account required; personal actions in the prototype are device-local and should be clearly described |
-| Returning user | Find relevant titles based on preferences and past actions | In the prototype, data is stored locally in the browser; production accounts and cross-device sync are future work |
+| Returning user | Find relevant titles based on preferences and past actions | Can sign in with Project 2; selected guest data can be merged, and ratings/written reviews sync directly; some profile, list, preference, and feedback changes remain local or require explicit merge |
 | Project evaluator | Verify requirements, behavior, and limitations | Demonstration data, documented acceptance criteria, and test evidence |
 
 ## 3. Goals and success measures
@@ -77,6 +77,7 @@ Numeric targets, sample size, and study method require supervisor approval. Do n
 - A rich For You homepage feed across all four categories, supporting up to 12 distinct discovery shelves: Picks for You, Trending Now, Top Rated, Recently Added, Hidden Gems, Quick Picks, New & Upcoming, Because You Like [Genre], Fresh Discoveries, One-Season Binge, Animated Movies, and Animated TV Shows.
 - Compact high-density card grid layouts with broken/placeholder poster shielding across wide desktop viewports.
 - Dedicated Games, Anime, Movies, and TV Shows browsing pages.
+- Unified Discover page with an All tab that searches all four provider catalogs using shared genre/theme and mood filters, interleaves results across categories, identifies each result's category, and supports incremental loading.
 - Search across provider catalogs and within categories, with category-scoped results and incremental loading.
 - Dedicated collection pages for each homepage section, with category filtering and incremental loading.
 - Title details and similar-title suggestions where data supports them.
@@ -91,11 +92,17 @@ Numeric targets, sample size, and study method require supervisor approval. Do n
 - Clear states for loading, no results, incomplete metadata, and provider failures.
 - Desktop-first interface with responsive behavior where feasible.
 
-### 4.2 Future or conditional scope
+### 4.2 Project 2: account and cloud-data scope
 
-- Real registration, authentication, and server-backed profiles.
-- Cloud persistence and cross-device synchronization.
-- Server-authorized ownership checks for user-generated content.
+Project 2 extends the guest-first catalog and recommendation application with Supabase Auth and PostgreSQL-backed user data. It covers email-based sign-up/sign-in, account profiles, migration/merge of a guest's browser data, private per-user preferences and MyList data, account ratings and written reviews, and public title review display with the review author's public profile name and avatar. Rating-only signals remain private. Review synchronization is initiated immediately when a signed-in user rates, creates, or edits a review; the explicit merge action remains available for guest data and other supported account records.
+
+Project 2 implementation status: account routes/client setup, schema and access policies, guest-data merge, and direct rating/review synchronization are present. The public title-review RPC is defined in `supabase/migrations/20261206030000_public_title_reviews.sql` and must be applied to the connected Supabase project before community reviews can load. Verify database policies, email redirect settings, profile/avatar behavior, and live multi-account visibility before claiming production readiness. Account deletion, a complete cloud-sync lifecycle for every preference/list/feedback mutation, deployment hardening, and privacy/retention decisions remain open work.
+
+### 4.3 Future or conditional scope
+
+- Complete account lifecycle, including deletion and authenticated reset of persistent records.
+- Full cross-device synchronization for all supported preferences, list, feedback, and profile changes.
+- Production deployment, email delivery configuration, and account/security evaluation.
 - Account deletion and recommendation-history reset against persistent records.
 - More detailed provider coverage, cached catalog data, and richer filter metadata.
 - Mobile usability improvements and accessibility refinements.
@@ -122,7 +129,7 @@ Set preferences → view ranked titles → add a title to MyList or rate it → 
 
 ### 5.3 Target account journey
 
-Register or sign in → set preferences → browse personalized suggestions → save titles and reviews → return on another device and retrieve the same data. This journey is not complete until a real authentication and persistent data service is implemented.
+Register or sign in → merge existing browser data if desired → save and synchronize supported account data → publish a written title review with a public display name/avatar → view reviews on a title page. Full cross-device synchronization and deletion remain incomplete and must be verified before this is described as a complete account journey.
 
 ### 5.4 MyList, rating, and review journey
 
@@ -140,6 +147,10 @@ Enter a title in the navigation search → search the connected provider catalog
 
 Open the profile from the navigation avatar → review local activity and preference summaries → optionally edit display name, username, bio, and avatar → save the changes in this browser. The profile also provides shortcuts into preferences and MyList and an expandable list of ratings and reviews. This is a guest/local profile, not an authenticated or public social profile.
 
+### 5.8 Unified discovery journey
+
+Open Discover → start on All or choose Games, Anime, Movies, or TV Shows → combine shared genres/themes and moods when browsing All, or use category-specific filters for one category → inspect mixed results with category labels → load more while preserving each provider's pagination position. Shared choices should represent concepts that can reasonably apply across media, such as Comedy, Fantasy, Sci-Fi, or Isekai. Provider-specific concepts such as Puzzle or Platformer appear only in the relevant category. Because providers use different names and taxonomies, known aliases (for example, Action & Adventure, Historical, Kids, and War & Politics) should map to the shared filter when appropriate. Missing or unsupported metadata must not be treated as a match.
+
 ## 6. Functional requirements
 
 Priority meanings: **Must** is needed for the assessed core product; **Should** is important if feasible; **Could** is optional. Status describes the current prototype, not a promise of production readiness.
@@ -151,24 +162,24 @@ Priority meanings: **Must** is needed for the assessed core product; **Should** 
 | FR-003 | The default landing page presents a mixed For You feed across the four categories, organized into personalized, trending, top-rated, and recently-added sections. | Must | Implemented at `/`; section feeds use provider data or sample fallback, and personalized picks use local preferences and activity |
 | FR-004 | Guests receive general suggestions when personalized history is unavailable. | Must | Implemented with provider feeds and sample fallback |
 | FR-005 | Separate browsing views exist for Games, Anime, Movies, and TV Shows. | Must | Implemented |
-| FR-006 | Users can combine relevant discovery filters supported by the selected category and available metadata, and reset all active filters in one action. | Must | Implemented for the current filter set, including broad category-specific genre and mood choices, any/all matching, release window, language, creator/studio, tags, duration, rating, vote-count, artwork, platform, series-status, and anime episode-count controls where applicable. Coverage still depends on provider metadata and live-data evaluation |
+| FR-006 | Users can combine relevant discovery filters supported by the selected category and available metadata, and reset all active filters in one action. All-category discovery offers shared genres/themes and moods; category-specific controls appear only for a single category. | Must | Implemented for shared genre/theme and mood filters, any/all matching, release window, language, creator/studio, tags, rating, vote-count, and artwork; duration, platform, series-status, and episode-count controls are category-specific. Coverage still depends on provider metadata and live-data evaluation |
 | FR-007 | A strict time filter excludes items with unknown time data and items exceeding the selected limit. | Must | Implemented for available per-item runtime or estimated game time |
 | FR-008 | Users can edit recommendation preferences, including categories, genres, moods, minimum rating, time, and discovery level. | Must | Implemented locally through the recommendation customization flow; provider metadata limits some filter coverage |
-| FR-009 | Users can register, sign in, and sign out securely. | Must for account release | Not implemented; the current user switch is a local demo state |
+| FR-009 | Users can register, sign in, and sign out securely. | Must for account release | Supabase email authentication and account routes are implemented; verify configured redirect URLs and live sign-in/reset flows before release |
 | FR-010 | Recommendations combine preferences, ratings, MyList behavior, and feedback using documented scoring rules. | Must | A client-side scoring prototype uses saved like signals to raise related genres and dislike signals to lower them; scoring quality and signal behavior still need systematic evaluation |
 | FR-011 | Guests and new users receive useful cold-start suggestions. | Must | Implemented |
 | FR-012 | Recommendation explanations refer only to signals that support the explanation. | Should | Implemented in the scoring prototype; verify against UI and actual data |
 | FR-013 | Users can mark a title Not Interested or Show Me Less Like This, and can revisit titles marked Not Interested. | Must | Implemented with browser-local storage; ignored titles appear in the MyList “Don't Like” section |
 | FR-014 | Users can add titles to MyList, set or change a category-appropriate status, and remove saved titles. Games use To Play, Playing, Completed, and Dropped; anime, movies, and TV shows use To Watch, Watching, Completed, and Dropped. | Must | Implemented with browser-local storage; the title-page primary action uses To Play or To Watch by default, with other statuses available from its menu and the MyList card menu |
 | FR-015 | Users can give a title a one-to-five-star rating without writing a review, and update the rating later. | Must | Implemented with browser-local storage; the quick rating is available on title details |
-| FR-016 | Users can create, edit, and delete their own written review; the review editor uses the existing rating when one is present and lets the user change it. | Must | Prototype supports local review editing/deletion and rating prefill; server ownership controls are not implemented |
+| FR-016 | Users can create, edit, and delete their own written review; the review editor uses the existing rating when one is present and lets the user change it. | Must | Multiple local reviews per title and per-review editing are supported; signed-in rating/review sync and ownership policies are implemented; public title reviews use the Project 2 RPC after its migration is applied and live access is verified |
 | FR-017 | Title pages show similar suggestions when supported data is available. | Should | Partially implemented; based on available local/provider data |
 | FR-018 | Trending and popular lists use provider-supported data or a documented fallback. | Should | Implemented in prototype; fallback uses sample catalog |
 | FR-019 | External provider metadata is normalized and missing fields are handled gracefully. | Must | Implemented for current integrations; provider field coverage remains a feasibility concern |
 | FR-020 | Provider failures or missing metadata do not cause a confusing blank page. | Must | Implemented with sample-data fallback for supported catalog views |
 | FR-021 | Users can review and update their saved recommendation preferences. | Must | Implemented locally |
 | FR-022 | Users can reset recommendation signals without unintentionally deleting unrelated list/review data. | Must | Implemented for local prototype data; persistent-account behavior is future work |
-| FR-023 | A user can delete an account and associated personal data. | Must for account release | Not implemented as a real account feature; local data purge is not account deletion |
+| FR-023 | A user can delete an account and associated personal data. | Must for account release | Not implemented; account deletion and verified persistent-data erasure remain Project 2 release work |
 | FR-024 | Core flows work in supported desktop and laptop browsers. | Must | Implemented; formal browser and viewport evaluation remains |
 | FR-025 | The interface communicates loading, empty, missing-data, and provider-error states. | Must | Implemented in key views; confirm coverage during evaluation |
 | FR-026 | Private provider credentials are kept server-side and are not exposed in browser bundles. | Must | Implemented for current TMDB/RAWG integration; keys must be configured in local environment |
@@ -182,6 +193,7 @@ Priority meanings: **Must** is needed for the assessed core product; **Should** 
 | FR-034 | Homepage shelves hide when no eligible titles remain, and homepage cards omit records without title-specific posters or whose poster image fails to load. | Should | Implemented for homepage shelves; behavior depends on provider poster metadata and image request results |
 | FR-035 | TV show and anime title pages provide an episode section below the full-width review area. TV supports season selection; episode titles, images, and dates appear when provider data is available. | Should | Implemented with TMDB season data for TV and AniList streaming-episode metadata or a numbered fallback for anime; provider coverage can be incomplete |
 | FR-036 | Title detail pages provide compact, connected action tiles for MyList status, like, dislike, quick rating, and reviews. Reviews use the full available content width and episodes follow directly beneath them for series. | Should | Implemented in the local prototype; all actions remain browser-local |
+| FR-037 | Discover provides an All tab alongside Games, Anime, Movies, and TV Shows. All applies shared genre/theme and mood filters across all four provider catalogs, interleaves matches, labels each result's category, and loads more results without losing each provider's pagination position. | Must | Implemented at `/discover?cat=all`; source-specific filters remain on their category tabs, and cross-category matching is limited by provider metadata and availability |
 
 ### 6.1 Filter catalogue
 
@@ -189,7 +201,7 @@ Filters should be shown only where relevant and supported by useful metadata. Mi
 
 | Category | Candidate filters |
 | --- | --- |
-| Shared | Category, title search, broad genre selection, preset mood, any/all matching for multiple genres or moods, minimum external rating, release year window/presets, language where available, creator/studio, tag, sort order, and reset |
+| Shared | Category, title search, cross-media genres/themes (for example Action, Adventure, Comedy, Fantasy, Sci-Fi, Sports, Thriller, Supernatural, Psychological, Slice of Life, and Isekai), preset moods, any/all matching for multiple genres or moods, minimum external rating, release year window/presets, language where available, creator/studio, tag, sort order, and reset. The All tab omits category-specific genres such as Puzzle and Platformer. Known provider labels are normalized to shared choices where appropriate. |
 | Games | Platform and estimated completion-time band, plus shared controls |
 | Anime | Episode count, per-episode runtime band, series status, and shared controls |
 | Movies | Runtime band, minimum vote count, artwork availability, and shared controls |
@@ -232,8 +244,8 @@ Use a transparent scoring system rather than a trained model. Apply hard filters
 - **Catalog access:** a server-side catalog route calls provider adapters and returns normalized title data to the client.
 - **Providers:** AniList for anime; TMDB for movies and TV; RAWG for games. Provider access, terms, rate limits, attribution, and permitted caching must be checked before wider release.
 - **Fallback:** a local sample catalog supports browsing when provider data is unavailable.
-- **User data:** localStorage currently holds demo session state, preferences, MyList, ratings/reviews, and feedback. Rating-only entries are stored without review text and appear in the local profile's rating/review history.
-- **Persistent backend:** no production authentication or database persistence is currently implemented. Supabase/PostgreSQL may be evaluated, but is not a confirmed or deployed dependency for user data.
+- **Guest data:** localStorage holds guest session state, preferences, MyList, ratings/reviews, and feedback. Rating-only entries are stored without review text and appear in the local profile's rating/review history.
+- **Project 2 account backend:** Supabase Auth and PostgreSQL are configured through server/client Supabase helpers and SQL migrations. Account sync and the public review feed depend on the database schema, row-level security policies, and RPC migrations being applied to the user's Supabase project; verify the live project before production claims.
 
 ### 8.2 Catalog fields
 
@@ -241,7 +253,7 @@ Expected normalized fields include title, category, description, artwork, releas
 
 ### 8.3 User data
 
-Future account-backed records may include account identifiers, preferences, list entries, ratings, reviews, feedback, and timestamps. Define retention, export, reset, and deletion behavior before storing these records on a server.
+Project 2 stores account-backed profile, preference, MyList, review/rating, and feedback records in Supabase. The browser still holds guest and local profile data. Define retention, export, reset, and deletion behavior before production use, and test the configured access policies against more than one account.
 
 ### 8.4 Provider requirements
 
@@ -252,7 +264,7 @@ Before relying on a provider field, verify its current documentation for coverag
 ### 9.1 Security and privacy
 
 - Keep provider secrets on the server.
-- A future account system must authenticate requests and authorize access to the caller's records.
+- Project 2 account requests must use Supabase Auth and row-level security to authorize private records; public review queries must return only the intended review and profile fields.
 - Validate and constrain user input on both client and server.
 - Collect only information needed for product features and explain how it is used.
 - Define retention, deletion, and backup behavior before launch.
@@ -289,9 +301,9 @@ Phases are ordered by dependency, not calendar dates. Adjust them after supervis
 - The web prototype and provider integrations for TMDB, AniList, and RAWG are in place, with sample data as a fallback.
 - The guest-facing product includes unified and category feeds, provider-backed global search, extensive category discovery filters with a one-action reset, section-specific collection pages, title details, local preferences, MyList statuses, like/dislike and negative feedback, quick ratings, reviews, TV/anime episodes, and a local editable profile.
 - Title pages use connected action controls and a full-width review section; TV and anime place their episode list directly below the reviews to use the page space consistently across categories.
-- Catalog search, filtering, and incremental loading are implemented; genre matching accounts for provider tags and known label variations. Completeness remains bounded by provider metadata, endpoint coverage, pagination, rate limits, and availability. Validate these behaviors against representative live records before claiming exhaustive coverage.
+- Unified Discover defaults to All, interleaves provider matches with independent cursors, marks result categories, and limits its genre/theme choices to concepts intended to span media. Catalog search, filtering, and incremental loading are implemented; genre matching accounts for provider tags and known label variations. Completeness remains bounded by provider metadata, endpoint coverage, pagination, rate limits, and availability. Validate these behaviors against representative live records before claiming exhaustive coverage.
 - The recommendation engine is a scoring prototype. Ranking quality, diversity, cold-start behavior, and explanations still need systematic evaluation against representative profiles and records.
-- The web MVP remains guest-accessible. Profile fields and user activity are browser-local and unsynchronized; real accounts and cloud persistence remain future work. Homepage category hero videos and local profile images should be checked for mobile/network performance before release.
+- The web MVP remains guest-accessible. Project 2 adds Supabase email accounts, browser-data merge, account-backed rating/review synchronization, and public written reviews with display name/avatar attribution. Some guest/profile data remains local or is only synchronized through explicit merge; apply the pending public-review migration and test multiple signed-in accounts before claiming the cloud flow is complete. Account deletion, full mutation-by-mutation synchronization, deployment hardening, and mobile/network performance checks remain open.
 
 ### 10.2 Route from the current prototype to a web MVP
 
@@ -299,12 +311,12 @@ Use this sequence as the practical work plan. Each step has a deliverable and a 
 
 | Step | Work | Deliverable | Completion check |
 | --- | --- | --- | --- |
-| 1. Stabilize discovery | Validate provider-backed search/loading; verify each category's genre labels, tags, combined filters, sorting, pagination, and no-match/continue-search states. | Reliable category discovery across available provider data | Representative filters return matching live records; unsupported or missing metadata is explained; loading more does not skip or duplicate records |
+| 1. Stabilize discovery | Validate provider-backed search/loading; verify All and each category's genre labels, tags, shared aliases, combined filters, sorting, pagination, and no-match/continue-search states. | Reliable cross-category and category-specific discovery across available provider data | Representative filters return matching live records; unsupported or missing metadata is explained; loading more does not skip or duplicate records |
 | 2. Make recommendations the core differentiator | Write down scoring inputs and weights; verify preference, rating, MyList, and feedback signals; fix cold-start and repetition behavior; make explanations trace to real score contributions. | Documented, explainable recommendation behavior | Example user profiles produce sensible, different rankings; hard filters remain hard; each explanation can be tied to a score signal |
 | 3. Complete the guest web journey | Review homepage, category pages, title details, preferences, MyList, reviews, responsive desktop layouts, and local-data disclosure; fix confusing or broken paths. | A complete guest-facing web MVP | A new visitor can discover, inspect, save, and revisit titles without sign-in, and understands which data is only stored in their browser |
 | 4. Prepare the web release | Confirm provider terms/attribution, environment variables, hosting/build setup, error handling, performance baseline, supported browsers, accessibility basics, and privacy text. | Release configuration and a launch checklist | A clean deployment can use server-only keys, withstand provider failure, and pass the agreed core-flow checks |
 | 5. Deploy and evaluate | Deploy the web MVP; walk through the core tasks on the hosted site; collect agreed user feedback and record defects before calling it ready. | Hosted demo/release and evaluation notes | Core tasks work in the deployed environment, high-severity defects are fixed or disclosed, and evaluation claims have recorded evidence |
-| 6. Decide on accounts and expansion | Review project time and supervisor requirements; if approved, design real auth, database persistence, ownership controls, migration, and deletion. Consider mobile work only after the web goal is met. | Explicitly scoped next release | Either the account phase has an approved implementation plan or the MVP clearly remains guest/local-data only |
+| 6. Complete Project 2 account release | Apply and verify Supabase migrations and RLS; test email auth/reset, guest merge, direct review/rating sync, public review attribution, account deletion, and cross-user isolation; deploy only after the security and privacy checklist is resolved. | Verified account-backed release | Two accounts can only access their own private records; public written reviews show permitted profile fields; all configured migrations and redirect flows pass end-to-end checks |
 
 ### Phase 0 — Confirm requirements and data feasibility
 
@@ -324,7 +336,7 @@ Use this sequence as the practical work plan. Each step has a deliverable and a 
 
 ### Phase 2 — Search, filters, and discovery experience
 
-**Work:** add global/category search, genre and mood filters, category-specific metadata filters, strict time filtering, sorting, and mixed discovery feed.
+**Work:** add global/category search, unified All-category discovery, shared genre/theme and mood filters, category-specific metadata filters, strict time filtering, sorting, and mixed discovery feed.
 
 **Deliverables:** usable For You and category discovery flows plus filter behavior documentation.
 
@@ -346,13 +358,13 @@ Use this sequence as the practical work plan. Each step has a deliverable and a 
 
 **Exit criteria:** actions persist across reloads in the same browser; reset and data removal affect only the intended records; no feature implies cross-device sync.
 
-### Phase 5 — Account and persistent storage decision
+### Phase 5 — Project 2 account and persistent storage
 
-**Work:** if accounts are within approved scope, choose and configure authentication/database; define schema and access policies; migrate user actions from local-only to authorized persistent records; implement deletion/reset behavior.
+**Work:** configure Supabase authentication/database; define and apply schema and access policies; merge guest data into the authenticated account; synchronize supported ratings/reviews; publish only the intended review/profile fields; implement deletion/reset behavior.
 
-**Deliverables:** approved backend design, secure auth flows, access-control rules, migration approach, and privacy copy.
+**Deliverables:** Supabase schema and migrations, secure auth flows, access-control rules, guest merge and review-sync flows, public review endpoint, deletion approach, and privacy copy.
 
-**Exit criteria:** users can access only their own records, data persists across sessions/devices, and reset/deletion behavior is verified. If this phase is deferred, label account requirements as future work in the demo and submission.
+**Exit criteria:** configured auth and migrations pass end-to-end checks; users can access only their own private records; permitted public review fields are visible to other users; sync, merge, and deletion behavior is verified. Until these checks are complete, describe Project 2 as implemented in development but not release-verified.
 
 ### Phase 6 — Quality, evaluation, and release preparation
 
@@ -365,10 +377,10 @@ Use this sequence as the practical work plan. Each step has a deliverable and a 
 ## 11. Verification and evaluation plan
 
 - **Functional checks:** browse the unified and category feeds; search each provider and category; open each homepage collection; inspect title details and TV/anime episodes; edit profile and preferences; manage MyList statuses, likes/dislikes, and ignored titles; rate, review, and inspect profile activity; reset local recommendation data.
-- **Filter checks:** known metadata fixtures, combined filters, genre/mood any/all modes, reset behavior, category-specific controls, boundary values, missing metadata, and strict time exclusion.
+- **Filter checks:** known metadata fixtures, combined filters, genre/mood any/all modes, shared cross-category aliases, reset behavior, All versus category-specific controls, boundary values, missing metadata, and strict time exclusion.
 - **Recommendation checks:** cold start, preference updates, positive/negative ratings, list statuses, likes/dislikes, negative feedback, and discovery level.
 - **Resilience checks:** unavailable provider, rate-limit response, malformed/missing fields, empty result page, and sample fallback.
-- **Security checks for future accounts:** unauthenticated access, cross-user record access, review ownership, secret exposure, reset, and deletion.
+- **Project 2 security checks:** unauthenticated access, cross-user record access, review ownership, public review field exposure, secret exposure, reset, and deletion.
 - **Usability evaluation:** representative participants complete a set of discovery tasks; record completion, confusion points, and usefulness ratings under the approved study method.
 - **Compatibility checks:** agreed desktop browser/viewport matrix and core responsive layouts.
 
@@ -381,9 +393,9 @@ Record expected result, actual result, build/version, and issue severity for eac
 | Required metadata is unavailable or inconsistent | Filters and recommendation explanations may be inaccurate | Verify fields early; mark missing values unknown; hide unsupported filters or use a documented manual mapping |
 | Provider outage, rate limit, or terms change | Catalog can become stale or unavailable | Use allowed caching, limit calls, show sample fallback, and review terms before release |
 | Scope exceeds project time | Core flows or evaluation may remain incomplete | Prioritize catalog, filters, and scoring; stage account features as conditional work |
-| Browser storage is mistaken for account persistence | Users may assume data syncs or is backed up | Display prototype limitation and avoid production/account claims until backend work is complete |
+| Local browser storage is mistaken for full account sync | Users may assume every action syncs or is backed up | Clearly identify guest/local data and disclose that some account data still requires explicit merge or remains local |
 | Recommendation signals are too weak or biased | Suggestions feel repetitive or irrelevant | Keep scoring transparent, allow feedback, test varied profiles, and tune using evaluation evidence |
-| User data is exposed in a future backend | Privacy and trust impact | Use established auth, server-side authorization, least privilege, and ownership tests |
+| User data is exposed through the Project 2 backend | Privacy and trust impact | Use Supabase Auth, row-level security, least privilege, safe public-review fields, and cross-account ownership tests |
 | External rating scales differ | Rating filters may compare unlike values | Normalize to a documented scale and preserve source/vote context where possible |
 | Mood/style tags lack provider support | Mood filters may be inconsistent | Define a controlled tagging approach and assess the manual effort before committing |
 | Evaluation sample or success criteria are unclear | Results may not support project conclusions | Agree research questions, sample, and thresholds with the supervisor before testing |
@@ -398,7 +410,7 @@ Record expected result, actual result, build/version, and issue severity for eac
 - Mood and art/animation styles may require curated tags if provider metadata is unavailable.
 - Strict time filtering depends on reliable duration estimates; unknown values are excluded.
 - Recommendation weights, diversity behavior, and any signal decay remain subject to evaluation.
-- Real authentication, database choice, user data retention, and account deletion are open implementation decisions.
+- Supabase Auth and PostgreSQL are the Project 2 implementation; retention, export, account deletion, and complete synchronization remain open decisions.
 - Performance targets, supported browser matrix, research sample size, and faculty documentation requirements need agreement.
 - The schedule and phase dates depend on the academic timeline and supervisor review.
 
@@ -409,7 +421,7 @@ Record expected result, actual result, build/version, and issue severity for eac
 3. **Complete the guest web experience:** homepage, category browsing, title details, preferences, and local MyList/reviews with clear browser-local data disclosure.
 4. **Harden and deploy the web MVP:** provider terms, secret configuration, failure handling, accessibility/browser checks, hosting, and deployed core-flow verification.
 5. **Evaluate and iterate:** use recorded task results and user feedback to fix the highest-impact issues and support project claims.
-6. **Defer or plan accounts/mobile:** add server-backed accounts only if required and approved; start mobile work after the website goal is met.
+6. **Complete Project 2 accounts and plan mobile:** verify database migrations, security policies, live email flows, review sharing, full sync/deletion behavior, and privacy decisions; start mobile work after the website goal is met.
 
 ## 15. Glossary
 
@@ -433,3 +445,5 @@ Record expected result, actual result, build/version, and issue severity for eac
 | 1.7 | 2026-11-03 | Documented 12 curated homepage shelves (Hidden Gems, Quick Picks, New & Upcoming, Because You Like, Fresh Discoveries, One-Season Binge, Animation), small-tile density layouts, and image error fallback shielding |
 | 1.8 | 2026-11-06 | Documented animated-title separation, empty-shelf behavior, and homepage poster requirements |
 | 1.9 | 2026-11-07 | Added broad discovery filtering and reset behavior, like/dislike recommendation signals, TV/anime episode lists, and the connected title action/full-width review layout. |
+| 2.0 | 2026-11-12 | Added unified All-category discovery with shared cross-media genre/theme and mood filters, interleaved provider results, category labels, and independent pagination; documented provider-label aliases and category-specific genre controls. |
+| 2.1 | 2026-12-07 | Added a clearly labeled Project 2 account/cloud scope: Supabase Auth and PostgreSQL implementation status, guest-data merge, direct rating/review sync, multiple reviews, public title reviews with safe profile attribution, pending migration and live verification requirements, and remaining account-release work. |

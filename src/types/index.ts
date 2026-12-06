@@ -7,7 +7,7 @@ export type CatalogSection =
   | 'recently-added'
   | 'hidden-gems'
   | 'quick-picks'
-  | 'new-upcoming'
+  | 'upcoming'
   | 'because-you-like'
   | 'fresh-discoveries'
   | 'one-season-binge'
@@ -37,7 +37,15 @@ export type PresetMood =
   | 'Competitive & Sporty'
   | 'Creative & Relaxing'
   | 'Crime & Heist'
-  | 'Historical & Grand';
+  | 'Historical & Grand'
+  | 'Hopeful & Inspiring'
+  | 'Survival Mode'
+  | 'Tactical & Strategic'
+  | 'Mythic & Magical'
+  | 'Chaotic Fun'
+  | 'Nostalgic'
+  | 'Isekai Escape'
+  | 'Exploration & Wonder';
 
 export interface EpisodeInfo {
   number: number;
@@ -73,6 +81,7 @@ export interface MediaItem {
   posterUrl: string;
   /** True when the source has no title-specific poster and a generic image is being used. */
   posterIsPlaceholder?: boolean;
+  adultContent?: boolean;
   bannerUrl?: string;
   releaseDate?: string; // YYYY-MM-DD
   releaseYear: number;

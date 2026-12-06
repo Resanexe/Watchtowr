@@ -156,7 +156,7 @@ Developed using Next.js 16 (App Router), React 19, TypeScript, and Tailwind CSS,
 | Figure 1-1 | Unified Entertainment Landscape Conceptual Architecture | 3 |
 | Figure 2-1 | Literature Review Conceptual Framework | 10 |
 | Figure 3-1 | Agile Scrum Iterative Lifecycle Workflow for Watchtowr | 21 |
-| Figure 3-2 | High-Level System Architecture (Next.js 16, Browser Storage, Provider APIs) | 26 |
+| Figure 3-0 | System Architecture: Browser, Catalog Server, Providers, and Local Data | 26 |
 | Figure 3-3 | Comprehensive System Use Case Diagram | 28 |
 | Figure 3-4 | Detailed Object-Oriented Domain Class Diagram | 30 |
 | Figure 3-5 | System Sequence Diagram: Discovery Search with Strict Filtering | 32 |
@@ -480,51 +480,15 @@ Non-functional requirements specify quality attributes, behavioral constraints, 
 | **Error Resilience** | Image loading errors or missing artwork automatically trigger placeholder fallback shielding. | Simulated broken URL testing |
 
 ### 3.4 System Architecture and Design
-Watchtowr is architected as a modular, multi-tier web application leveraging Next.js full-stack capabilities:
+Watchtowr has a client side and a server side. The browser displays the interface and stores the user's local data. When catalog data is needed, the browser calls the server-side catalog route. That route calls the provider adapters (AniList for anime, TMDB for movies and TV shows, RAWG for games), normalizes each response into one catalog item shape, and returns it to the browser. If a provider is unavailable, the route uses a local sample catalog fallback so the page remains usable. TMDB and RAWG API keys remain on the server and are not sent to the browser.
 
-![Figure 3-2: Next.js application architecture](report_images/fig_3_2_architecture.png)
+The recommendation engine runs in the browser. It first applies hard filters, including category, search, and strict metadata filters, then ranks the remaining titles using preferences and interaction signals such as ratings, MyList status, and feedback.
 
+![Figure 3-0: System Architecture Diagram showing the browser, server-side catalog route, provider adapters, sample catalog fallback, recommendation engine, and localStorage](report_images/fig_3_0_system_architecture.png)
 
-```mermaid
-graph TD
-    subgraph "Presentation Layer (Client Browser)"
-        UI_Home["Homepage (12 Shelves)"]
-        UI_Discover["Discover Page (Server Filter Bar)"]
-        UI_Title["Title Detail & Review Modal"]
-        UI_MyList["MyList & Profile Dashboard"]
-    end
+*Figure 3-0: System Architecture Diagram — browser client, server-side catalog route and provider adapters, external data sources, sample fallback, and browser-local recommendation data.*
 
-    subgraph "Application & Gateway Layer (Next.js Server)"
-        API_Route["API Route Handler (/api/catalog)"]
-        Catalog_Server["Catalog Server & Scanner (catalog-server.ts)"]
-        Rec_Engine["Recommendation Scoring Engine (recommendation-engine.ts)"]
-    end
-
-    subgraph "External Integration Layer"
-        TMDB_Client["TMDB REST Adapter (tmdb.ts)"]
-        AniList_Client["AniList GraphQL Adapter (anilist.ts)"]
-        RAWG_Client["RAWG REST Adapter (rawg.ts)"]
-    end
-
-    subgraph "Storage & Persistence Layer"
-        Local_Store["Browser Storage (Preferences, MyList, Reviews, Feedback)"]
-        Fallback_DB["Static Sample Catalog Fallback (mock-data.ts)"]
-    end
-
-    UI_Home --> API_Route
-    UI_Discover --> API_Route
-    UI_Title --> API_Route
-    UI_MyList --> Local_Store
-    
-    API_Route --> Catalog_Server
-    Catalog_Server --> Rec_Engine
-    Catalog_Server --> TMDB_Client
-    Catalog_Server --> AniList_Client
-    Catalog_Server --> RAWG_Client
-    Catalog_Server --> Fallback_DB
-```
-
-*Figure 3-2: High-Level Multi-Tier System Architecture.*
+Editable diagram sources: [Mermaid code](report_images/fig_3_0_system_architecture.mmd) and [SVG code](report_images/fig_3_0_system_architecture.svg).
 
 #### 3.4.1 Use Case Diagram
 ![Figure 3-3: Watchtowr use case diagram](report_images/fig_3_3_use_case.png)

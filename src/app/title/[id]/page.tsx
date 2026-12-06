@@ -2,7 +2,6 @@
 
 import React, { useState, useEffect, use } from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
 import {
   Star,
   Clock,
@@ -17,10 +16,17 @@ import {
 import { Navbar } from '@/components/Navbar';
 import { Footer } from '@/components/Footer';
 import { WatchtowrCard } from '@/components/WatchtowrCard';
-import { fetchLiveDetails, fetchLiveCategoryFeed, fetchTitleEpisodes } from '@/lib/api-service';
+import { PosterImage } from '@/components/PosterImage';
+import { fetchLiveDetails, fetchLiveCategoryFeed, fetchTitleEpisodes, getCachedTitleSnapshot } from '@/lib/api-service';
 import { EpisodePage, MediaCategory, MediaItem, MyListStatus } from '@/types';
 import { DetailedReview } from '@/lib/mock-data';
+import { getProfileInitials } from '@/lib/profile-utils';
+import { createClient } from '@/lib/supabase/client';
+import { syncReviewToAccount } from '@/lib/supabase/account-sync';
 import {
+  GUEST_USER,
+  normalizeSession,
+  STORAGE_KEYS,
   getStoredMyList,
   getStoredFeedback,
   updateMyListItem,
@@ -30,27 +36,13 @@ import {
   togglePreferenceSignal,
 } from '@/lib/storage';
 import { useHydrated } from '@/lib/use-hydrated';
+import { useStoredValue } from '@/lib/use-stored-value';
 
 interface TitlePageProps {
   params: Promise<{
     id: string;
   }>;
 }
-
-const DEFAULT_REVIEWS: DetailedReview[] = [
-  {
-    username: 'aeris_clouds',
-    avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=120&q=80',
-    rating: 5.0,
-    text: 'The atmosphere is incredible. The pacing and character development keep things thrilling throughout.',
-  },
-  {
-    username: 'retroQuest',
-    avatarUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=120&q=80',
-    rating: 4.0,
-    text: 'Really enjoyed the balance between action and story. Highly recommended.',
-  },
-];
 
 const MY_LIST_STATUSES: MyListStatus[] = ['want_to_try', 'in_progress', 'completed', 'dropped'];
 const MY_LIST_STATUS_STYLES: Record<MyListStatus, string> = {
@@ -78,14 +70,20 @@ function ReviewPanel({
   hasUserRated,
   userRating,
   reviews,
+  profileName,
+  profileAvatarUrl,
   onQuickRate,
+  onEditReview,
   onWriteReview,
 }: {
   title: string;
   hasUserRated: boolean;
   userRating: number;
   reviews: DetailedReview[];
+  profileName: string;
+  profileAvatarUrl?: string;
   onQuickRate: (rating: number) => void;
+  onEditReview: (reviewId: string) => void;
   onWriteReview: () => void;
 }) {
   return (
@@ -105,22 +103,31 @@ function ReviewPanel({
       </div>
 
       <div className="space-y-3">
-        <h3 className="text-sm font-bold text-white tracking-tight">User Reviews</h3>
+        <h3 className="text-sm font-bold text-white tracking-tight">Community Reviews</h3>
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-        {reviews.map((review, index) => (
-          <div key={index} className="rounded-xl border border-zinc-800/80 bg-[#14171F] p-3.5 space-y-2">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Image src={review.avatarUrl} alt={review.username} width={24} height={24} className="h-6 w-6 rounded-full object-cover border border-zinc-700" />
-                <span className="text-xs font-semibold text-zinc-200">{review.username}</span>
+        {reviews.map((review, index) => {
+          const isOwnReview = review.isOwn ?? review.username === 'you';
+          const authorName = review.username === 'you' ? profileName : review.username;
+          const authorAvatar = review.avatarUrl || (isOwnReview ? profileAvatarUrl : undefined);
+          return (
+            <div key={review.id || index} className="rounded-xl border border-zinc-800/80 bg-[#14171F] p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span aria-label={`${authorName} profile picture`} role="img" className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-zinc-700 bg-zinc-800 bg-cover bg-center text-[9px] font-bold text-white" style={authorAvatar ? { backgroundImage: `url("${authorAvatar}")` } : undefined}>
+                    {!authorAvatar && getProfileInitials(authorName)}
+                  </span>
+                  <span className="truncate text-xs font-semibold text-zinc-200">{authorName}</span>
+                </div>
+                <div className="flex shrink-0 items-center gap-0.5 text-xs text-[#FACC15]"><Star className="h-3 w-3 fill-[#FACC15]" /><span className="font-bold text-[11px]">{review.rating.toFixed(1)}</span></div>
               </div>
-              <div className="flex items-center gap-0.5 text-xs text-[#FACC15]"><Star className="h-3 w-3 fill-[#FACC15]" /><span className="font-bold text-[11px]">{review.rating.toFixed(1)}</span></div>
+              <p className="text-xs leading-relaxed text-zinc-300">{review.text}</p>
+              {isOwnReview && review.id && <button type="button" onClick={() => onEditReview(review.id!)} className="text-[11px] font-semibold text-rose-300 hover:text-rose-200">Edit your review</button>}
             </div>
-            <p className="text-xs leading-relaxed text-zinc-300">{review.text}</p>
-          </div>
-        ))}
+          );
+        })}
+        {reviews.length === 0 && <p className="rounded-xl border border-zinc-800/80 bg-[#14171F] p-4 text-xs text-zinc-400">You haven’t written a review for this title yet.</p>}
         </div>
-        <button onClick={onWriteReview} className="w-full rounded-xl border border-rose-900/60 bg-transparent py-2.5 text-xs font-bold text-rose-400 hover:bg-rose-950/30 hover:border-rose-700 transition-colors">Write a Review</button>
+        <button type="button" onClick={onWriteReview} className="w-full rounded-xl border border-rose-900/60 bg-transparent py-2.5 text-xs font-bold text-rose-400 hover:bg-rose-950/30 hover:border-rose-700 transition-colors">{reviews.length ? 'Write another review' : 'Write a Review'}</button>
       </div>
     </section>
   );
@@ -128,6 +135,8 @@ function ReviewPanel({
 
 export default function TitleDetailPage({ params }: TitlePageProps) {
   const hydrated = useHydrated();
+  const storedSession = useStoredValue(STORAGE_KEYS.session, GUEST_USER);
+  const profile = normalizeSession(storedSession);
   const resolvedParams = use(params);
   const mediaId = resolvedParams.id;
 
@@ -137,6 +146,8 @@ export default function TitleDetailPage({ params }: TitlePageProps) {
   const [selectedSeason, setSelectedSeason] = useState(1);
   const [visibleEpisodeCount, setVisibleEpisodeCount] = useState(24);
   const [loadedId, setLoadedId] = useState<string | null>(null);
+  const [detailLoadError, setDetailLoadError] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
   const isLoading = loadedId !== mediaId;
   const [myListStatus, setMyListStatus] = useState<MyListStatus | null>(null);
   const [preference, setPreference] = useState<'liked' | 'disliked' | null>(null);
@@ -145,7 +156,14 @@ export default function TitleDetailPage({ params }: TitlePageProps) {
   const [userRating, setUserRating] = useState<number>(5);
   const [hasUserRated, setHasUserRated] = useState(false);
   const [reviewText, setReviewText] = useState('');
-  const [reviewsList, setReviewsList] = useState<DetailedReview[]>(DEFAULT_REVIEWS);
+  const [reviewsList, setReviewsList] = useState<DetailedReview[]>([]);
+  const [publicReviews, setPublicReviews] = useState<DetailedReview[]>([]);
+  const [publicReviewsMediaId, setPublicReviewsMediaId] = useState('');
+  const [publicReviewsRefresh, setPublicReviewsRefresh] = useState(0);
+  const [reviewSyncMessage, setReviewSyncMessage] = useState('');
+  const [reviewSyncError, setReviewSyncError] = useState('');
+  const [publicReviewsError, setPublicReviewsError] = useState('');
+  const [editingReviewId, setEditingReviewId] = useState<string | null>(null);
 
   // Fetch real title details from API by ID
   useEffect(() => {
@@ -153,19 +171,24 @@ export default function TitleDetailPage({ params }: TitlePageProps) {
     fetchLiveDetails(mediaId)
       .then(data => {
         if (!isMounted) return;
-        setItem(data);
+        setDetailLoadError(false);
+        const resolvedItem = data || getCachedTitleSnapshot(mediaId);
+        setItem(resolvedItem);
         setIsReviewModalOpen(false);
+        setEditingReviewId(null);
+        setReviewSyncMessage('');
+        setReviewSyncError('');
         setUserRating(5);
         setHasUserRated(false);
         setReviewText('');
-        setReviewsList(DEFAULT_REVIEWS);
+        setReviewsList([]);
         setSimilarTitles([]);
         setEpisodePage(null);
         setSelectedSeason(1);
         setVisibleEpisodeCount(24);
         setMyListStatus(null);
         setPreference(null);
-        if (data) {
+        if (resolvedItem) {
           // ✅ Check if already saved in MyList (from localStorage)
           const myList = getStoredMyList();
           setMyListStatus(myList.find(m => m.mediaId === mediaId)?.status ?? null);
@@ -176,28 +199,25 @@ export default function TitleDetailPage({ params }: TitlePageProps) {
 
           // ✅ Load persisted user reviews for this title
           const storedReviews = getStoredReviews();
-          const myReview = storedReviews.find(r => r.mediaId === mediaId);
-          if (myReview) {
-            setUserRating(myReview.rating);
+          const titleReviews = storedReviews.filter(review => review.mediaId === mediaId);
+          const titleRating = titleReviews.find(review => !review.reviewText?.trim())
+            ?? [...titleReviews].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+          if (titleRating) {
+            setUserRating(titleRating.rating);
             setHasUserRated(true);
-            setReviewText(myReview.reviewText || '');
-            if (myReview.reviewText?.trim()) {
-              setReviewsList([
-                {
-                  username: 'you',
-                  avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=120&q=80',
-                  rating: myReview.rating,
-                  text: myReview.reviewText,
-                },
-                ...DEFAULT_REVIEWS,
-              ]);
-            }
           }
+          setReviewsList(titleReviews.filter(review => review.reviewText?.trim()).map(review => ({
+            id: review.id,
+            username: 'you',
+            avatarUrl: '',
+            rating: review.rating,
+            text: review.reviewText!,
+          })));
 
           // Fetch similar titles from the same category
-          fetchLiveCategoryFeed(data.category).then(feed => {
+          fetchLiveCategoryFeed(resolvedItem.category).then(feed => {
             if (isMounted) {
-              setSimilarTitles(feed.trendingNow.filter(t => t.id !== data.id).slice(0, 6));
+              setSimilarTitles(feed.trendingNow.filter(t => t.id !== resolvedItem.id).slice(0, 6));
             }
           });
         }
@@ -206,7 +226,9 @@ export default function TitleDetailPage({ params }: TitlePageProps) {
       .catch(err => {
         console.error('Failed to fetch title detail:', err);
         if (isMounted) {
-          setItem(null);
+          const cachedItem = getCachedTitleSnapshot(mediaId);
+          setItem(cachedItem);
+          setDetailLoadError(!cachedItem);
           setLoadedId(mediaId);
         }
       });
@@ -214,7 +236,42 @@ export default function TitleDetailPage({ params }: TitlePageProps) {
     return () => {
       isMounted = false;
     };
-  }, [mediaId]);
+  }, [mediaId, retryCount]);
+
+  useEffect(() => {
+    let active = true;
+    Promise.resolve().then(() => createClient().rpc('get_public_title_reviews', { p_media_id: mediaId })).then((result: {
+      data: unknown;
+      error: { message: string } | null;
+    }) => {
+        const { data, error } = result;
+        if (error) throw error;
+        if (!active) return;
+        const rows = (data ?? []) as Array<{
+          client_review_id: string;
+          username: string | null;
+          display_name: string | null;
+          avatar_url: string | null;
+          rating: number;
+          review_text: string | null;
+        }>;
+        setPublicReviewsMediaId(mediaId);
+        setPublicReviewsError('');
+        setPublicReviews(rows.filter(row => row.review_text?.trim()).map(row => ({
+          id: row.client_review_id,
+          username: row.display_name?.trim() || row.username?.trim() || 'Watchtowr user',
+          avatarUrl: row.avatar_url || '',
+          rating: Number(row.rating),
+          text: row.review_text!.trim(),
+          isOwn: false,
+        })));
+      }).catch(error => {
+        if (!active) return;
+        setPublicReviewsMediaId(mediaId);
+        setPublicReviewsError(error instanceof Error ? error.message : 'Community reviews are unavailable right now.');
+      });
+    return () => { active = false; };
+  }, [mediaId, publicReviewsRefresh]);
 
   useEffect(() => {
     if (!item || (item.category !== 'tv' && item.category !== 'anime')) return;
@@ -233,22 +290,39 @@ export default function TitleDetailPage({ params }: TitlePageProps) {
   }, [item, mediaId, selectedSeason]);
 
   // ✅ Persist review to localStorage and update local UI list
+  const syncSavedReview = (review: ReturnType<typeof getStoredReviews>[number]) => {
+    setReviewSyncMessage('Saved on this device. Syncing to your account…');
+    setReviewSyncError('');
+    syncReviewToAccount(review).then(synced => {
+      if (synced) {
+        setReviewSyncMessage('Saved to your account. Written reviews are visible to other users.');
+        setPublicReviewsRefresh(value => value + 1);
+      } else {
+        setReviewSyncMessage('Saved on this device. Sign in and merge browser data to sync it.');
+      }
+    }).catch(error => {
+      setReviewSyncError(error instanceof Error ? error.message : 'Could not sync this review. It is saved on this device.');
+    });
+  };
+
   const handleSubmitReview = (e: React.FormEvent) => {
     e.preventDefault();
     if (!reviewText.trim() || !item) return;
 
-    saveStoredReview(mediaId, item.category, item.title, userRating, reviewText, [...item.genres, ...(item.genreTags || [])]);
+    const updatedReviews = saveStoredReview(mediaId, item.category, item.title, userRating, reviewText, [...item.genres, ...(item.genreTags || [])], editingReviewId ?? undefined);
+    const savedReview = editingReviewId
+      ? updatedReviews.find(review => review.id === editingReviewId)
+      : updatedReviews[0];
     setHasUserRated(true);
-
-    setReviewsList(prev => [
-      {
-        username: 'you',
-        avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=120&q=80',
-        rating: userRating,
-        text: reviewText,
-      },
-      ...prev.filter(r => r.username !== 'you'),
-    ]);
+    setEditingReviewId(null);
+    setReviewsList(getStoredReviews().filter(review => review.mediaId === mediaId && review.reviewText?.trim()).map(review => ({
+      id: review.id,
+      username: 'you',
+      avatarUrl: '',
+      rating: review.rating,
+      text: review.reviewText!,
+    })));
+    if (savedReview) syncSavedReview(savedReview);
 
     setIsReviewModalOpen(false);
   };
@@ -257,7 +331,9 @@ export default function TitleDetailPage({ params }: TitlePageProps) {
     if (!item) return;
     setUserRating(rating);
     setHasUserRated(true);
-    saveStoredRating(mediaId, item.category, item.title, rating, [...item.genres, ...(item.genreTags || [])]);
+    const updatedReviews = saveStoredRating(mediaId, item.category, item.title, rating, [...item.genres, ...(item.genreTags || [])]);
+    const savedRating = updatedReviews.find(review => review.mediaId === mediaId && !review.reviewText?.trim());
+    if (savedRating) syncSavedReview(savedRating);
   };
 
   // ✅ Toggle MyList save/unsave with localStorage persistence
@@ -280,6 +356,18 @@ export default function TitleDetailPage({ params }: TitlePageProps) {
     const signal = feedback.find(entry => entry.mediaId === item.id && entry.type === type);
     setPreference(signal ? type : null);
   };
+
+  const currentPublicReviews = publicReviewsMediaId === mediaId ? publicReviews : [];
+  const currentPublicReviewsError = publicReviewsMediaId === mediaId ? publicReviewsError : '';
+  const displayedReviewsById = new Map(currentPublicReviews.filter(review => review.id).map(review => [review.id!, review]));
+  for (const review of reviewsList) {
+    if (!review.id) continue;
+    const publicVersion = displayedReviewsById.get(review.id);
+    displayedReviewsById.set(review.id, publicVersion
+      ? { ...review, username: publicVersion.username, avatarUrl: publicVersion.avatarUrl, isOwn: true }
+      : { ...review, isOwn: true });
+  }
+  const displayedReviews = [...displayedReviewsById.values()];
 
   if (!hydrated || isLoading) {
     return (
@@ -305,7 +393,9 @@ export default function TitleDetailPage({ params }: TitlePageProps) {
       >
         <Navbar />
         <div className="flex-1 flex flex-col items-center justify-center py-32 space-y-4">
-          <h2 className="text-lg font-bold text-white">Title not found</h2>
+          <h2 className="text-lg font-bold text-white">{detailLoadError ? 'Couldn’t load this title' : 'Title not found'}</h2>
+          {detailLoadError && <p className="text-xs text-zinc-400">The catalog provider did not respond. Try again in a moment.</p>}
+          {detailLoadError && <button onClick={() => { setDetailLoadError(false); setLoadedId(null); setRetryCount(count => count + 1); }} className="rounded-xl border border-zinc-700 px-4 py-2 text-xs font-bold text-white hover:border-zinc-500">Try again</button>}
           <Link href="/discover" className="rounded-xl bg-[#BE123C] px-4 py-2 text-xs font-bold text-white">
             Return to Discover
           </Link>
@@ -326,10 +416,9 @@ export default function TitleDetailPage({ params }: TitlePageProps) {
       <main className="flex-1 pb-16">
         {/* Full-Width Cinematic Banner */}
         <div className="relative w-full h-[360px] sm:h-[460px] bg-black overflow-hidden border-b border-zinc-800/60">
-          <Image
+          <PosterImage
             src={item.bannerUrl || item.posterUrl}
             alt={item.title}
-            fill
             priority
             sizes="100vw"
             className="object-cover object-top opacity-60 filter brightness-90"
@@ -352,10 +441,9 @@ export default function TitleDetailPage({ params }: TitlePageProps) {
             <div className="lg:col-span-2 grid grid-cols-1 gap-6 lg:grid-cols-[220px_minmax(0,1fr)] lg:items-start">
               <div className="mx-auto w-full max-w-40 lg:mx-0 lg:max-w-none">
                 <div className="relative aspect-[2/3] overflow-hidden rounded-2xl border border-zinc-800 bg-[#14171F] shadow-xl shadow-black/30">
-                  <Image
+                  <PosterImage
                     src={item.posterUrl}
                     alt={`${item.title} poster`}
-                    fill
                     sizes="(max-width: 1023px) 160px, 220px"
                     className="object-cover"
                   />
@@ -465,16 +553,6 @@ export default function TitleDetailPage({ params }: TitlePageProps) {
             <div className="space-y-6">
               {/* Four direct list actions keep each status one tap away. */}
               <div className="overflow-hidden rounded-2xl border border-zinc-700/80 bg-[#11141B] shadow-xl shadow-black/20">
-                <div className="flex items-center justify-between border-b border-zinc-800 bg-zinc-900/70 px-3.5 py-2.5">
-                  <div className="flex items-center gap-2">
-                    <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#BE123C]/20 text-sm">🔖</span>
-                    <div>
-                      <p className="text-xs font-bold text-white">MyList</p>
-                      <p className="text-[10px] text-zinc-500">Choose your progress</p>
-                    </div>
-                  </div>
-                  {myListStatus && <span className="text-[10px] font-semibold text-zinc-400">Saved</span>}
-                </div>
                 <div className="grid grid-cols-4 gap-px bg-zinc-700/80" role="group" aria-label={`Set MyList status for ${item.title}`}>
                   {MY_LIST_STATUSES.map(status => {
                     const isActive = myListStatus === status;
@@ -506,10 +584,6 @@ export default function TitleDetailPage({ params }: TitlePageProps) {
               </div>
 
               <div className="overflow-hidden rounded-2xl border border-zinc-700/80 bg-[#11141B] shadow-xl shadow-black/20">
-                <div className="border-b border-zinc-800 bg-zinc-900/70 px-3.5 py-2.5">
-                  <p className="text-xs font-bold text-white">Tune your recommendations</p>
-                  <p className="text-[10px] text-zinc-500">This shapes similar titles in your feed.</p>
-                </div>
                 <div className="grid grid-cols-2 gap-px bg-zinc-700/80">
                   <button
                     type="button"
@@ -546,10 +620,29 @@ export default function TitleDetailPage({ params }: TitlePageProps) {
               title={item.title}
               hasUserRated={hasUserRated}
               userRating={userRating}
-              reviews={reviewsList}
+              reviews={displayedReviews}
+              profileName={profile.displayName}
+              profileAvatarUrl={profile.avatarDataUrl || profile.avatarUrl}
               onQuickRate={handleQuickRating}
-              onWriteReview={() => setIsReviewModalOpen(true)}
+              onEditReview={reviewId => {
+                const existingReview = getStoredReviews().find(review => review.id === reviewId && review.mediaId === mediaId);
+                if (!existingReview) return;
+                setUserRating(existingReview.rating);
+                setHasUserRated(true);
+                setReviewText(existingReview.reviewText ?? '');
+                setEditingReviewId(existingReview.id);
+                setIsReviewModalOpen(true);
+              }}
+              onWriteReview={() => {
+                setReviewText('');
+                setUserRating(hasUserRated ? userRating : 5);
+                setEditingReviewId(null);
+                setIsReviewModalOpen(true);
+              }}
             />
+            {reviewSyncMessage && <p role="status" className="mt-3 text-xs text-emerald-300">{reviewSyncMessage}</p>}
+            {reviewSyncError && <p role="alert" className="mt-3 text-xs text-rose-300">{reviewSyncError}</p>}
+              {currentPublicReviewsError && <p role="alert" className="mt-3 text-xs text-amber-300">Couldn’t load community reviews: {currentPublicReviewsError}</p>}
           </div>
 
             {(item.category === 'tv' || item.category === 'anime') && (
@@ -634,7 +727,7 @@ export default function TitleDetailPage({ params }: TitlePageProps) {
                 className="flex items-center gap-1.5 text-xs font-bold text-zinc-300 hover:text-white"
               >
                 <ArrowLeft className="h-4 w-4" />
-                <span>Review & Rate</span>
+                <span>{editingReviewId ? 'Edit your review' : 'Write a review'}</span>
               </button>
               <button
                 onClick={() => setIsReviewModalOpen(false)}
@@ -646,13 +739,9 @@ export default function TitleDetailPage({ params }: TitlePageProps) {
 
             {/* Selected Title Preview Box */}
             <div className="flex items-center gap-3.5 rounded-xl bg-[#0B0D11] p-3 border border-zinc-800/80">
-              <Image
-                src={item.posterUrl}
-                alt={item.title}
-                width={44}
-                height={56}
-                className="h-14 w-11 rounded-lg object-cover border border-zinc-800 shrink-0"
-              />
+              <div className="relative h-14 w-11 shrink-0 overflow-hidden rounded-lg border border-zinc-800">
+                <PosterImage src={item.posterUrl} alt={item.title} sizes="44px" className="object-cover" />
+              </div>
               <div className="min-w-0">
                 <h4 className="text-sm font-bold text-white truncate">{item.title}</h4>
                 <p className="text-xs text-zinc-400 mt-0.5 truncate">{item.genres.join(' / ')}</p>
@@ -697,6 +786,7 @@ export default function TitleDetailPage({ params }: TitlePageProps) {
                 <textarea
                   value={reviewText}
                   maxLength={200}
+                  required
                   onChange={e => setReviewText(e.target.value)}
                   placeholder="Share your thoughts on this title..."
                   className="w-full rounded-xl border border-zinc-800 bg-[#0B0D11] p-3 text-xs text-zinc-200 placeholder-zinc-500 focus:border-zinc-700 focus:outline-none"
@@ -707,9 +797,10 @@ export default function TitleDetailPage({ params }: TitlePageProps) {
               {/* Submit Review Button */}
               <button
                 type="submit"
+                disabled={!reviewText.trim()}
                 className="w-full rounded-xl bg-[#BE123C] py-3 text-xs font-bold text-white hover:bg-rose-700 transition-colors shadow-lg shadow-rose-950/60"
               >
-                Submit Review
+                {editingReviewId ? 'Save changes' : 'Post review'}
               </button>
             </form>
           </div>

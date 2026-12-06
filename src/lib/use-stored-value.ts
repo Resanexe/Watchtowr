@@ -41,7 +41,13 @@ export function useStoredValue<T>(key: string, fallback: T): T {
   return useMemo(() => {
     if (raw === null) return fallback;
     try {
-      return JSON.parse(raw) as T;
+      const parsed: unknown = JSON.parse(raw);
+      if (parsed === null || parsed === undefined) return fallback;
+      if (Array.isArray(fallback)) return (Array.isArray(parsed) ? parsed : fallback) as T;
+      if (fallback !== null && typeof fallback === 'object') {
+        return (typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : fallback) as T;
+      }
+      return (typeof parsed === typeof fallback ? parsed : fallback) as T;
     } catch {
       return fallback;
     }

@@ -1,7 +1,8 @@
 'use client';
 
-import React, { FormEvent, useMemo, useState } from 'react';
+import React, { FormEvent, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   Activity,
   ArrowRight,
@@ -25,6 +26,9 @@ import { Footer } from '@/components/Footer';
 import { Navbar } from '@/components/Navbar';
 import { DEFAULT_PREFERENCES, GUEST_USER, STORAGE_KEYS, UserSession, deleteAccountData, normalizePreferences, normalizeSession, resetRecommendationHistory, saveStoredPreferences, saveStoredSession } from '@/lib/storage';
 import { getProfileInitials, PROFILE_AVATAR_COLORS } from '@/lib/profile-utils';
+import { createClient } from '@/lib/supabase/client';
+import type { AuthChangeEvent, Session, User } from '@supabase/supabase-js';
+import { mergeBrowserWithAccount } from '@/lib/supabase/account-sync';
 import { useHydrated } from '@/lib/use-hydrated';
 import { useStoredValue } from '@/lib/use-stored-value';
 import { MediaCategory, MyListItem, PresetMood, UserFeedback, UserReview } from '@/types';
@@ -106,6 +110,7 @@ function resizeAvatarImage(file: File): Promise<string> {
 }
 
 export default function ProfilePage() {
+  const router = useRouter();
   const hydrated = useHydrated();
   const storedSession = useStoredValue(STORAGE_KEYS.session, GUEST_USER);
   const session = useMemo(() => normalizeSession(storedSession), [storedSession]);
@@ -122,6 +127,60 @@ export default function ProfilePage() {
   const [bio, setBio] = useState(session.bio);
   const [avatarColor, setAvatarColor] = useState(session.avatarColor);
   const [avatarDataUrl, setAvatarDataUrl] = useState<string | undefined>(session.avatarDataUrl);
+  const [accountEmail, setAccountEmail] = useState<string | null>(null);
+  const [isSigningOut, setIsSigningOut] = useState(false);
+  const [isMergingAccountData, setIsMergingAccountData] = useState(false);
+  const [syncMessage, setSyncMessage] = useState('');
+  const [syncError, setSyncError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    try {
+      const supabase = createClient();
+      supabase.auth.getUser().then(({ data }: { data: { user: User | null } }) => {
+        if (active) setAccountEmail(data.user?.email ?? null);
+      }).catch(() => undefined);
+      const { data: { subscription } } = supabase.auth.onAuthStateChange((_event: AuthChangeEvent, authSession: Session | null) => {
+        setAccountEmail(authSession?.user?.email ?? null);
+      });
+      return () => {
+        active = false;
+        subscription.unsubscribe();
+      };
+    } catch {
+      return () => { active = false; };
+    }
+  }, []);
+
+  const handleSignOut = async () => {
+    setIsSigningOut(true);
+    try {
+      const { error } = await createClient().auth.signOut();
+      if (error) throw error;
+      setAccountEmail(null);
+      router.replace('/');
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'Could not sign out. Try again.');
+      setIsSigningOut(false);
+    }
+  };
+
+  const handleMergeAccountData = async () => {
+    setIsMergingAccountData(true);
+    setSyncMessage('');
+    setSyncError('');
+    try {
+      const result = await mergeBrowserWithAccount();
+      setSyncMessage(`Merged successfully: ${result.list} MyList titles, ${result.reviews} ratings/reviews, and ${result.feedback} recommendation signals are on this device and your account.`);
+    } catch (error) {
+      const message = error && typeof error === 'object' && 'message' in error && typeof error.message === 'string'
+        ? error.message
+        : String(error);
+      setSyncError(message && message !== '[object Object]' ? message : 'Could not merge your account data. Please try again.');
+    } finally {
+      setIsMergingAccountData(false);
+    }
+  };
 
   const sortedRatingsAndReviews = useMemo(
     () => [...reviews].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
@@ -155,6 +214,7 @@ export default function ProfilePage() {
       bio: bio.trim(),
       avatarColor,
       avatarDataUrl,
+      avatarUrl: avatarDataUrl ? session.avatarUrl : undefined,
     };
     try {
       saveStoredSession(updatedSession);
@@ -214,8 +274,8 @@ export default function ProfilePage() {
           <div className="relative flex flex-col gap-7 p-6 sm:p-9 lg:flex-row lg:items-end lg:justify-between">
             <div className="flex flex-col items-start gap-5 sm:flex-row sm:items-center">
               <div className={`flex h-24 w-24 shrink-0 items-center justify-center rounded-full bg-gradient-to-br ${avatarClass} p-[3px] ring-1`}>
-                <span role="img" aria-label={`${session.displayName} profile picture`} className="flex h-full w-full items-center justify-center rounded-full bg-[#11141c] bg-cover bg-center text-2xl font-bold tracking-wide text-white" style={session.avatarDataUrl ? { backgroundImage: `url("${session.avatarDataUrl}")` } : undefined}>
-                  {!session.avatarDataUrl && initials}
+                <span role="img" aria-label={`${session.displayName} profile picture`} className="flex h-full w-full items-center justify-center rounded-full bg-[#11141c] bg-cover bg-center text-2xl font-bold tracking-wide text-white" style={(session.avatarDataUrl || session.avatarUrl) ? { backgroundImage: `url("${session.avatarDataUrl || session.avatarUrl}")` } : undefined}>
+                  {!(session.avatarDataUrl || session.avatarUrl) && initials}
                 </span>
               </div>
               <div>
@@ -229,7 +289,7 @@ export default function ProfilePage() {
                 </p>
                 <div className="mt-4 flex flex-wrap items-center gap-2 text-[11px]">
                   <span className="rounded-full border border-zinc-700 bg-zinc-900/70 px-3 py-1.5 text-zinc-300">
-                    {session.isGuest ? 'Guest profile' : 'Local demo profile'}
+                    {accountEmail ? `Signed in · ${accountEmail}` : 'Guest profile'}
                   </span>
                   <span className="rounded-full border border-zinc-700 bg-zinc-900/70 px-3 py-1.5 text-zinc-400">Saved in this browser</span>
                 </div>
@@ -256,6 +316,30 @@ export default function ProfilePage() {
               {isEditing ? 'Close editor' : 'Edit profile'}
             </button>
           </div>
+          <div className="relative flex flex-wrap items-center gap-3 border-t border-zinc-800/80 px-6 py-4 sm:px-9">
+            {accountEmail ? (
+              <>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs text-zinc-400">Signed in. Merge this browser’s saved data with your account when you’re ready.</p>
+                  <p className="mt-1 text-[10px] text-zinc-500">Written reviews you merge are visible to other users on title pages. Ratings without review text stay private.</p>
+                  <p className="mt-1 text-[10px] text-zinc-500">This merge adds and updates data; removals are not synced yet.</p>
+                  {syncMessage && <p role="status" className="mt-2 text-xs text-emerald-300">{syncMessage}</p>}
+                  {syncError && <p role="alert" className="mt-2 text-xs text-rose-300">{syncError}</p>}
+                </div>
+                <button type="button" disabled={isMergingAccountData} onClick={handleMergeAccountData} className="rounded-lg bg-[#BE123C] px-3 py-2 text-xs font-semibold text-white transition hover:bg-rose-700 disabled:cursor-wait disabled:opacity-60">
+                  {isMergingAccountData ? 'Merging…' : 'Merge browser data'}
+                </button>
+                <button type="button" disabled={isSigningOut} onClick={handleSignOut} className="ml-auto rounded-lg border border-zinc-700 px-3 py-2 text-xs font-semibold text-zinc-300 transition hover:border-zinc-500 hover:text-white disabled:opacity-60">
+                  {isSigningOut ? 'Signing out…' : 'Sign out'}
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="text-xs text-zinc-400">Create an account to get started. Your local guest data will stay here until you choose to import it.</p>
+                <Link href="/login" className="ml-auto rounded-lg bg-[#BE123C] px-3 py-2 text-xs font-semibold text-white transition hover:bg-rose-700">Sign in or sign up</Link>
+              </>
+            )}
+          </div>
         </section>
 
         {isEditing && (
@@ -263,7 +347,7 @@ export default function ProfilePage() {
             <div className="mb-5 flex items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm font-bold text-white">Edit your profile</h2>
-                <p className="mt-1 text-xs text-zinc-500">These details are stored locally in this browser.</p>
+                <p className="mt-1 text-xs text-zinc-500">Changes stay on this device until you merge them with your account.</p>
               </div>
               <button type="submit" className="inline-flex items-center gap-2 rounded-lg bg-[#BE123C] px-4 py-2 text-xs font-semibold text-white transition hover:bg-rose-700">
                 <Check className="h-4 w-4" /> Save changes
@@ -288,15 +372,15 @@ export default function ProfilePage() {
               <p className="mb-2 text-xs text-zinc-400">Profile picture</p>
               <div className="flex flex-wrap items-center gap-3">
                 <div className={`flex h-12 w-12 items-center justify-center rounded-full bg-gradient-to-br ${PROFILE_AVATAR_COLORS[avatarColor]} p-[2px] ring-1`}>
-                  <span className="flex h-full w-full items-center justify-center rounded-full bg-[#11141c] bg-cover bg-center text-sm font-bold text-white" style={avatarDataUrl ? { backgroundImage: `url("${avatarDataUrl}")` } : undefined}>
-                    {!avatarDataUrl && getProfileInitials(displayName || session.displayName)}
+                  <span className="flex h-full w-full items-center justify-center rounded-full bg-[#11141c] bg-cover bg-center text-sm font-bold text-white" style={(avatarDataUrl || session.avatarUrl) ? { backgroundImage: `url("${avatarDataUrl || session.avatarUrl}")` } : undefined}>
+                    {!(avatarDataUrl || session.avatarUrl) && getProfileInitials(displayName || session.displayName)}
                   </span>
                 </div>
                 <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-200 transition hover:border-zinc-500 hover:text-white">
                   <Camera className="h-3.5 w-3.5" /> Choose picture
                   <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleAvatarFile} className="sr-only" />
                 </label>
-                {avatarDataUrl && <button type="button" onClick={() => setAvatarDataUrl(undefined)} className="text-xs text-zinc-400 underline decoration-zinc-700 underline-offset-4 hover:text-white">Remove picture</button>}
+                {(avatarDataUrl || session.avatarUrl) && <button type="button" onClick={() => setAvatarDataUrl(undefined)} className="text-xs text-zinc-400 underline decoration-zinc-700 underline-offset-4 hover:text-white">Remove picture</button>}
                 <span className="text-[10px] text-zinc-600">JPG, PNG or WebP · max 10 MB</span>
               </div>
               <p className="mb-2 mt-4 text-xs text-zinc-400">Or pick an avatar color</p>
@@ -431,7 +515,7 @@ export default function ProfilePage() {
         </div>
 
         <p className="mt-7 text-center text-[11px] leading-relaxed text-zinc-600">
-          Profile details and activity stay in this browser. Watchtowr does not currently provide account sign-in or sync across devices.
+          Sign-in uses Supabase. Account data is only merged when you choose the button above.
         </p>
       </main>
       <Footer />

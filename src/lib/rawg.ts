@@ -37,7 +37,7 @@ function formatRAWGGame(g: RAWGGame): MediaItem {
     category: 'game',
     title: g.name,
     synopsis: g.description_raw || 'No synopsis available.',
-    posterUrl: g.background_image || 'https://images.unsplash.com/photo-1550745165-9bc0b252726f?auto=format&fit=crop&w=600&q=80',
+    posterUrl: g.background_image || '/images/poster-placeholder.svg',
     posterIsPlaceholder: !g.background_image,
     bannerUrl: g.background_image_additional || g.background_image,
     releaseDate: g.released,
@@ -83,6 +83,27 @@ export async function fetchRecentlyAddedGames(page = 1, limit = 24): Promise<Med
     return ((data.results || []) as RAWGGame[]).map(formatRAWGGame);
   } catch (err) {
     console.error('RAWG recently added error:', err);
+    return [];
+  }
+}
+
+export async function fetchUpcomingGames(page = 1, limit = 24): Promise<MediaItem[]> {
+  if (!RAWG_API_KEY) return [];
+  try {
+    const today = new Date().toISOString().slice(0, 10);
+    const params = new URLSearchParams({
+      key: RAWG_API_KEY,
+      page: String(page),
+      page_size: String(limit),
+      dates: `${today},2099-12-31`,
+      ordering: 'released',
+    });
+    const response = await fetch(`https://api.rawg.io/api/games?${params}`, { next: { revalidate: 3600 } });
+    if (!response.ok) throw new Error(`RAWG upcoming error ${response.status}`);
+    const data = await response.json();
+    return ((data.results || []) as RAWGGame[]).map(formatRAWGGame);
+  } catch (error) {
+    console.error('RAWG upcoming error:', error);
     return [];
   }
 }

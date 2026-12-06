@@ -6,6 +6,7 @@ import {
 } from './src/lib/recommendation-engine';
 import { buildDiscoverUrl } from './src/lib/api-service';
 import { buildTMDBDiscoverUrl } from './src/lib/tmdb-query';
+import { DEFAULT_PREFERENCES, normalizePreferences } from './src/lib/storage';
 import {
   MediaItem,
   UserPreferences,
@@ -122,6 +123,17 @@ function runTests() {
   assert(coldRanked[0].score > 0, 'Cold-start top item has positive base score');
   assert(Boolean(coldRanked[0].explanation), 'Every recommended item receives an explainable badge');
 
+  const grittyRanked = scoreAndRankRecommendations(TEST_CATALOG, {
+    ...coldPrefs,
+    preferredMoods: ['Dark & Gritty'],
+  }, [], [], []);
+  const rpgRanked = scoreAndRankRecommendations(TEST_CATALOG, {
+    ...coldPrefs,
+    preferredGenres: ['RPG'],
+  }, [], [], []);
+  assert(grittyRanked[0]?.id === 'tv-test-series', 'Changing the selected mood changes the top recommendation');
+  assert(rpgRanked[0]?.id === 'game-test-rpg', 'Changing the selected genre changes the top recommendation');
+
   // 2. Strict Available Time Limit Filtering (FR-007)
   console.log('\n--- Test Suite 2: Strict Available Time Filters (FR-007) ---');
   const strict30Filter: FilterState = {
@@ -129,7 +141,7 @@ function runTests() {
     searchQuery: '',
     genres: [],
     minRating: 1.0,
-    maxRating: 10.0,
+    maxRating: 5.0,
     maxTimeMinutes: 30, // 30 minutes max
     strictTimeOnly: true,
     sortBy: 'recommended',
@@ -160,6 +172,18 @@ function runTests() {
   assert(filterCatalog([missingDuration], { ...strict30Filter, maxTimeMinutes: 180 }, []).length === 0, 'Strict duration filter excludes unknown runtimes');
   assert(compareOptionalDurations(undefined, undefined) === 0, 'Unknown durations compare equally without producing NaN');
   assert(compareOptionalDurations(undefined, 90) > 0 && compareOptionalDurations(90, undefined) < 0, 'Unknown durations sort after known durations');
+  assert(normalizePreferences(null).preferredCategories.length === DEFAULT_PREFERENCES.preferredCategories.length, 'Corrupted null preferences safely restore defaults');
+  const malformedPreferences = normalizePreferences({
+    preferredCategories: null as unknown as UserPreferences['preferredCategories'],
+    preferredGenres: null as unknown as string[],
+    dislikedGenres: ['Horror', 4] as unknown as string[],
+    preferredMoods: null as unknown as UserPreferences['preferredMoods'],
+    minRating: Number.NaN,
+    discoveryLevel: 3,
+    maxAvailableTimeMinutes: -1,
+  });
+  assert(malformedPreferences.preferredGenres.length === DEFAULT_PREFERENCES.preferredGenres.length && malformedPreferences.dislikedGenres.length === 1, 'Malformed preference arrays are normalized safely');
+  assert(malformedPreferences.minRating === DEFAULT_PREFERENCES.minRating && malformedPreferences.discoveryLevel === 1 && malformedPreferences.maxAvailableTimeMinutes === undefined, 'Malformed preference numbers are clamped or reset');
 
   const urlFilters: FilterState = {
     ...strict30Filter,
@@ -182,7 +206,7 @@ function runTests() {
     searchQuery: '',
     genres: [],
     minRating: 1.0,
-    maxRating: 10.0,
+    maxRating: 5.0,
     strictTimeOnly: false,
     sortBy: 'recommended',
   };

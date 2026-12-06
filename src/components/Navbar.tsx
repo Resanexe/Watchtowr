@@ -1,12 +1,14 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { Search } from 'lucide-react';
 import { GUEST_USER, normalizeSession, STORAGE_KEYS } from '@/lib/storage';
 import { useStoredValue } from '@/lib/use-stored-value';
 import { getProfileInitials, PROFILE_AVATAR_COLORS } from '@/lib/profile-utils';
+import { createClient } from '@/lib/supabase/client';
+import type { AuthChangeEvent, Session, User } from '@supabase/supabase-js';
 
 interface NavbarProps {
   searchQuery?: string;
@@ -17,9 +19,29 @@ export const Navbar: React.FC<NavbarProps> = ({ searchQuery = '', onSearchChange
   const pathname = usePathname();
   const router = useRouter();
   const [localSearchQuery, setLocalSearchQuery] = useState(searchQuery);
+  const [isSignedIn, setIsSignedIn] = useState(false);
   const inputValue = onSearchChange ? searchQuery : localSearchQuery;
   const storedSession = useStoredValue(STORAGE_KEYS.session, GUEST_USER);
   const session = useMemo(() => normalizeSession(storedSession), [storedSession]);
+
+  useEffect(() => {
+    let active = true;
+    try {
+      const supabase = createClient();
+      supabase.auth.getUser().then(({ data }: { data: { user: User | null } }) => {
+        if (active) setIsSignedIn(Boolean(data.user));
+      }).catch(() => undefined);
+      const { data: { subscription } } = supabase.auth.onAuthStateChange((_event: AuthChangeEvent, authSession: Session | null) => {
+        setIsSignedIn(Boolean(authSession?.user));
+      });
+      return () => {
+        active = false;
+        subscription.unsubscribe();
+      };
+    } catch {
+      return () => { active = false; };
+    }
+  }, []);
 
   const isHome = pathname === '/' || pathname === '';
   const isDiscover = pathname.startsWith('/discover');
@@ -103,6 +125,11 @@ export const Navbar: React.FC<NavbarProps> = ({ searchQuery = '', onSearchChange
 
         {/* Search Bar & User Profile */}
         <div className="flex items-center gap-3">
+          {!isSignedIn && (
+            <Link href="/login" className="hidden rounded-lg border border-zinc-700 px-3 py-2 text-xs font-semibold text-zinc-200 transition hover:border-zinc-500 hover:text-white sm:inline-flex">
+              Sign in
+            </Link>
+          )}
           <form onSubmit={handleSearchSubmit} role="search" className="relative w-44 sm:w-60 md:w-64">
             <input
               type="text"
@@ -131,8 +158,8 @@ export const Navbar: React.FC<NavbarProps> = ({ searchQuery = '', onSearchChange
             title={`${session.displayName}'s profile`}
             aria-label="Open profile"
           >
-            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#12141b] bg-cover bg-center text-[10px] font-bold text-white" style={session.avatarDataUrl ? { backgroundImage: `url("${session.avatarDataUrl}")` } : undefined}>
-              {!session.avatarDataUrl && getProfileInitials(session.displayName)}
+            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#12141b] bg-cover bg-center text-[10px] font-bold text-white" style={(session.avatarDataUrl || session.avatarUrl) ? { backgroundImage: `url("${session.avatarDataUrl || session.avatarUrl}")` } : undefined}>
+              {!(session.avatarDataUrl || session.avatarUrl) && getProfileInitials(session.displayName)}
             </span>
           </Link>
         </div>

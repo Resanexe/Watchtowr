@@ -7,11 +7,34 @@ export interface CategoryFeed {
   recentlyAdded: MediaItem[];
   hiddenGems: MediaItem[];
   quickPicks: MediaItem[];
-  newUpcoming: MediaItem[];
+  upcoming: MediaItem[];
   oneSeasonBinge: MediaItem[];
   animatedMovies: MediaItem[];
   animatedTVShows: MediaItem[];
   isFallback?: boolean;
+}
+
+const TITLE_SNAPSHOT_KEY = 'watchtowr:title-snapshot';
+
+export function cacheTitleSnapshot(item: MediaItem): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(TITLE_SNAPSHOT_KEY, JSON.stringify(item));
+  } catch {
+    // The detail endpoint can still be used if browser storage is unavailable.
+  }
+}
+
+export function getCachedTitleSnapshot(id: string): MediaItem | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(TITLE_SNAPSHOT_KEY);
+    if (!raw) return null;
+    const item = JSON.parse(raw) as MediaItem;
+    return item?.id === id && typeof item.title === 'string' && Array.isArray(item.genres) ? item : null;
+  } catch {
+    return null;
+  }
 }
 
 async function requestJSON<T>(url: string): Promise<T> {
@@ -64,7 +87,7 @@ export function fetchGlobalSearch(query: string, page = 1): Promise<GlobalSearch
 }
 
 export function buildDiscoverUrl(
-  category: MediaCategory,
+  category: 'all' | MediaCategory,
   filters: FilterState,
   cursor?: string | null,
 ): string {
@@ -97,7 +120,7 @@ export function buildDiscoverUrl(
 }
 
 export function fetchLiveDiscover(
-  category: MediaCategory,
+  category: 'all' | MediaCategory,
   filters: FilterState,
   cursor?: string | null,
 ): Promise<DiscoverPage> {

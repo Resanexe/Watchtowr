@@ -8,6 +8,7 @@ import {
   FilterState,
 } from '@/types';
 import { platformMatches } from '@/lib/media-metadata';
+import { isAdultMedia } from '@/lib/safe-content';
 
 export function calculateTitleTimeMinutes(item: MediaItem): number | undefined {
   if (item.category === 'movie' && item.runtimeMinutes !== undefined) {
@@ -32,10 +33,25 @@ function normalizeGenre(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
+function stableItemHash(value: string): number {
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
 export function genreMatches(selectedGenre: string, itemGenres: string[]): boolean {
   const selected = normalizeGenre(selectedGenre);
   const normalizedGenres = itemGenres.map(normalizeGenre);
   if (normalizedGenres.includes(selected)) return true;
+  if (selected === 'science fiction') {
+    return normalizedGenres.some(genre => genre === 'sci fi' || genre === 'science fiction');
+  }
+  if (selected === 'tactical') {
+    return normalizedGenres.some(genre => ['strategy', 'war', 'military', 'tactical'].includes(genre));
+  }
 
   // TMDB's TV taxonomy combines sci-fi with fantasy while the UI uses the
   // shorter, familiar label.
@@ -51,6 +67,18 @@ export function genreMatches(selectedGenre: string, itemGenres: string[]): boole
   if (selected === 'role playing') {
     return normalizedGenres.some(genre => genre === 'rpg' || genre.includes('role playing'));
   }
+  if (selected === 'action' || selected === 'adventure') {
+    return normalizedGenres.includes('action adventure');
+  }
+  if (selected === 'history') {
+    return normalizedGenres.includes('historical');
+  }
+  if (selected === 'family') {
+    return normalizedGenres.includes('kids');
+  }
+  if (selected === 'war') {
+    return normalizedGenres.includes('war politics');
+  }
   return false;
 }
 
@@ -65,6 +93,7 @@ export function filterCatalog<T extends MediaItem>(
   );
 
   return items.filter(item => {
+    if (isAdultMedia(item)) return false;
     // 1. Exclude titles marked as 'not_interested'
     if (notInterestedIds.has(item.id)) {
       return false;
@@ -122,7 +151,7 @@ export function filterCatalog<T extends MediaItem>(
     if (filter.releaseYearMax && item.releaseYear > filter.releaseYearMax) {
       return false;
     }
-    if (filter.language && item.contentLanguage?.toLowerCase() !== filter.language.toLowerCase()) {
+    if (filter.language && item.contentLanguage && item.contentLanguage.toLowerCase() !== filter.language.toLowerCase()) {
       return false;
     }
     if (filter.creatorQuery && !item.developerOrDirector?.toLowerCase().includes(filter.creatorQuery.toLowerCase())) {
@@ -134,7 +163,7 @@ export function filterCatalog<T extends MediaItem>(
     if (filter.minVoteCount !== undefined && (item.externalVoteCount === undefined || item.externalVoteCount < filter.minVoteCount)) {
       return false;
     }
-    if (filter.onlyWithPoster && item.posterIsPlaceholder) {
+    if (filter.onlyWithPoster && (item.posterIsPlaceholder || !item.posterUrl?.trim())) {
       return false;
     }
     if (filter.episodeCountMin !== undefined && (item.episodeCount === undefined || item.episodeCount < filter.episodeCountMin)) {
@@ -246,7 +275,7 @@ export function scoreAndRankRecommendations(
       preferences.preferredGenres.some(pg => genreMatches(pg, [g]))
     );
     if (matchingPreferredGenres.length > 0) {
-      const boost = matchingPreferredGenres.length * 8;
+      const boost = Math.min(36, matchingPreferredGenres.length * 16);
       score += boost;
       explanations.push(`Matches preferred genre (${matchingPreferredGenres.slice(0, 2).join(', ')})`);
     }
@@ -262,7 +291,7 @@ export function scoreAndRankRecommendations(
     // --- Signal 3: Preset Mood Matching ---
     const matchingMoods = item.moods.filter(m => preferences.preferredMoods.includes(m));
     if (matchingMoods.length > 0) {
-      score += 12 * matchingMoods.length;
+      score += Math.min(32, matchingMoods.length * 16);
       explanations.push(`Fits your ${matchingMoods[0]} mood`);
     }
 
@@ -336,7 +365,8 @@ export function scoreAndRankRecommendations(
 
     // --- Discovery Level (Diversity factor) ---
     const discovery = preferences.discoveryLevel;
-    const explorationJitter = (Math.sin(item.id.length * 17) * 20) * discovery;
+    const normalizedHash = stableItemHash(item.id) / 0xffffffff;
+    const explorationJitter = ((normalizedHash * 2) - 1) * 6 * discovery;
     score = score * (1 - discovery * 0.4) + explorationJitter;
 
     const explanation = explanations.length > 0

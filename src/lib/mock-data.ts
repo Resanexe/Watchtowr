@@ -18,9 +18,19 @@ export const ALL_PRESET_MOODS: PresetMood[] = [
   'Creative & Relaxing',
   'Crime & Heist',
   'Historical & Grand',
+  'Hopeful & Inspiring',
+  'Survival Mode',
+  'Tactical & Strategic',
+  'Mythic & Magical',
+  'Chaotic Fun',
+  'Nostalgic',
+  'Isekai Escape',
+  'Exploration & Wonder',
 ];
 
 export interface DetailedReview {
+  id?: string;
+  isOwn?: boolean;
   username: string;
   avatarUrl: string;
   rating: number;

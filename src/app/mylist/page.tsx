@@ -12,7 +12,7 @@ import { useStoredValue } from '@/lib/use-stored-value';
 import { fetchLiveDetails } from '@/lib/api-service';
 
 type ListCategory = 'all' | MediaCategory;
-type ListSection = MyListStatus | 'not_interested';
+type ListSection = MyListStatus | 'liked';
 
 const CATEGORY_LABELS: Record<MediaCategory, string> = {
   game: 'Games',
@@ -44,12 +44,12 @@ function toSavedMediaItem(item: MyListItem): MediaItem {
   };
 }
 
-function toIgnoredMediaItem(item: UserFeedback, resolvedItem?: MediaItem): MediaItem {
+function toFeedbackMediaItem(item: UserFeedback, resolvedItem?: MediaItem): MediaItem {
   return {
     id: item.mediaId,
     externalId: item.mediaId,
     category: item.category,
-    title: resolvedItem?.title || item.title || 'Ignored title',
+    title: resolvedItem?.title || item.title || 'Liked title',
     synopsis: resolvedItem?.synopsis || '',
     posterUrl: resolvedItem?.posterUrl || item.posterUrl || CATEGORY_POSTERS[item.category],
     bannerUrl: resolvedItem?.bannerUrl,
@@ -65,22 +65,22 @@ export default function MyListPage() {
   const [activeTab, setActiveTab] = useState<ListCategory>('all');
   const [activeStatus, setActiveStatus] = useState<ListSection>('want_to_try');
   const [searchQuery, setSearchQuery] = useState('');
-  const [resolvedIgnoredItems, setResolvedIgnoredItems] = useState<Record<string, MediaItem>>({});
-  const [attemptedIgnoredIds, setAttemptedIgnoredIds] = useState<Set<string>>(() => new Set());
+  const [resolvedLikedItems, setResolvedLikedItems] = useState<Record<string, MediaItem>>({});
+  const [attemptedLikedIds, setAttemptedLikedIds] = useState<Set<string>>(() => new Set());
   const myList = useStoredValue(STORAGE_KEYS.myList, EMPTY_MY_LIST);
   const feedback = useStoredValue(STORAGE_KEYS.feedback, EMPTY_FEEDBACK);
-  const ignoredFeedback = useMemo(
+  const likedFeedback = useMemo(
     () => [...new Map(feedback
-      .filter(item => item.type === 'not_interested')
+      .filter(item => item.type === 'liked')
       .map(item => [item.mediaId, item])).values()],
     [feedback],
   );
 
   useEffect(() => {
-    const unresolvedIds = [...new Set(ignoredFeedback
+    const unresolvedIds = [...new Set(likedFeedback
       .filter(item => (!item.title || !item.posterUrl)
-        && !resolvedIgnoredItems[item.mediaId]
-        && !attemptedIgnoredIds.has(item.mediaId))
+        && !resolvedLikedItems[item.mediaId]
+        && !attemptedLikedIds.has(item.mediaId))
       .map(item => item.mediaId))];
     if (unresolvedIds.length === 0) return;
 
@@ -93,8 +93,8 @@ export default function MyListPage() {
       }
     })).then(results => {
       if (!isCurrent) return;
-      setAttemptedIgnoredIds(current => new Set([...current, ...unresolvedIds]));
-      setResolvedIgnoredItems(current => {
+      setAttemptedLikedIds(current => new Set([...current, ...unresolvedIds]));
+      setResolvedLikedItems(current => {
         const next = { ...current };
         results.forEach(([mediaId, item]) => {
           if (item) next[mediaId] = item;
@@ -106,7 +106,7 @@ export default function MyListPage() {
     return () => {
       isCurrent = false;
     };
-  }, [attemptedIgnoredIds, ignoredFeedback, resolvedIgnoredItems]);
+  }, [attemptedLikedIds, likedFeedback, resolvedLikedItems]);
 
   const handleRemove = (mediaId: string) => {
     const item = myList.find(entry => entry.mediaId === mediaId);
@@ -123,12 +123,12 @@ export default function MyListPage() {
     (activeTab === 'all' || item.category === activeTab)
       && (!query || item.title.toLowerCase().includes(query))
   );
-  const visibleIgnoredItems = ignoredFeedback.filter(item =>
+  const visibleLikedItems = likedFeedback.filter(item =>
     (activeTab === 'all' || item.category === activeTab)
-      && (!query || (resolvedIgnoredItems[item.mediaId]?.title || item.title || item.mediaId).toLowerCase().includes(query))
+      && (!query || (resolvedLikedItems[item.mediaId]?.title || item.title || item.mediaId).toLowerCase().includes(query))
   );
-  const visibleCards = activeStatus === 'not_interested'
-    ? visibleIgnoredItems.map(item => ({ item: toIgnoredMediaItem(item, resolvedIgnoredItems[item.mediaId]), removable: false, status: undefined }))
+  const visibleCards = activeStatus === 'liked'
+    ? visibleLikedItems.map(item => ({ item: toFeedbackMediaItem(item, resolvedLikedItems[item.mediaId]), removable: false, status: undefined }))
     : visibleSavedItems
       .filter(item => item.status === activeStatus)
       .map(item => ({ item: toSavedMediaItem(item), removable: true, status: item.status }));
@@ -146,7 +146,7 @@ export default function MyListPage() {
     },
     { id: 'completed', label: 'Completed', count: visibleSavedItems.filter(item => item.status === 'completed').length },
     { id: 'dropped', label: 'Dropped', count: visibleSavedItems.filter(item => item.status === 'dropped').length },
-    { id: 'not_interested', label: "Don't Like", count: visibleIgnoredItems.length },
+    { id: 'liked', label: 'Liked', count: visibleLikedItems.length },
   ];
 
   if (!hydrated) {
@@ -213,7 +213,7 @@ export default function MyListPage() {
           </div>
 
           <span className="shrink-0 text-right text-xs font-medium text-zinc-400">
-            {myList.length} Saved · {ignoredFeedback.length} Ignored
+            {myList.length} Saved · {likedFeedback.length} Liked
           </span>
         </div>
       </div>
@@ -221,15 +221,15 @@ export default function MyListPage() {
       <main className="mx-auto w-full max-w-[1760px] flex-1 px-4 py-8 sm:px-6">
         {visibleCards.length === 0 ? (
           <div className="space-y-3 py-28 text-center">
-            <h2 className="text-base font-bold text-white">{query ? 'No titles found' : myList.length || ignoredFeedback.length ? 'No titles in this section yet' : 'Your list is empty'}</h2>
+            <h2 className="text-base font-bold text-white">{query ? 'No titles found' : myList.length || likedFeedback.length ? 'No titles in this section yet' : 'Your list is empty'}</h2>
             <p className="mx-auto max-w-sm text-xs text-zinc-400">
               {query
                 ? 'Try a different search.'
-                : myList.length || ignoredFeedback.length
+                : myList.length || likedFeedback.length
                   ? 'Choose another status or category to see more titles.'
-                  : 'Explore movies, TV shows, anime, and games. Save titles or mark them as not interested to organize them here.'}
+                  : 'Explore movies, TV shows, anime, and games. Save or like titles to organize them here.'}
             </p>
-            {!query && myList.length === 0 && ignoredFeedback.length === 0 && (
+            {!query && myList.length === 0 && likedFeedback.length === 0 && (
               <div className="pt-2">
                 <Link href="/discover" className="rounded-xl bg-[#BE123C] px-5 py-2.5 text-xs font-bold text-white shadow-lg shadow-rose-950 transition-colors hover:bg-rose-700">
                   Browse Discover
@@ -241,7 +241,7 @@ export default function MyListPage() {
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-7 2xl:grid-cols-8">
             {visibleCards.map(({ item, removable, status }) => (
               <WatchtowrCard
-                key={`${removable ? 'saved' : 'ignored'}-${item.id}`}
+                key={`${removable ? 'saved' : 'liked'}-${item.id}`}
                 item={item}
                 variant="mylist"
                 onRemoveFromMyList={removable ? handleRemove : undefined}

@@ -32,6 +32,22 @@ const ALL_GENRES = [
   'Puzzle',
   'Animation',
   'Crime',
+  'Family',
+  'Horror',
+  'Romance',
+  'Western',
+  'Documentary',
+  'Music',
+  'Sports',
+  'Survival',
+  'Stealth',
+  'Roguelike',
+  'Metroidvania',
+  'Visual Novel',
+  'Tactical',
+  'Isekai',
+  'Supernatural',
+  'Historical',
 ];
 
 export const CustomizeModal: React.FC<CustomizeModalProps> = ({

@@ -22,6 +22,14 @@ const MOOD_HINTS: Record<PresetMood, string[]> = {
   'Creative & Relaxing': ['simulation', 'building', 'city building', 'farming', 'crafting', 'casual'],
   'Crime & Heist': ['crime', 'heist', 'mafia', 'gangster', 'detective'],
   'Historical & Grand': ['history', 'war', 'politics', 'period', 'historical'],
+  'Hopeful & Inspiring': ['inspiring', 'hopeful', 'comeback', 'underdog', 'friendship', 'feel good'],
+  'Survival Mode': ['survival', 'post apocalyptic', 'survive', 'resource management', 'crafting'],
+  'Tactical & Strategic': ['strategy', 'tactical', 'turn based', 'war', 'planning'],
+  'Mythic & Magical': ['mythology', 'magic', 'magical', 'fantasy', 'supernatural'],
+  'Chaotic Fun': ['comedy', 'chaotic', 'party', 'parody', 'quirky'],
+  'Nostalgic': ['nostalgia', 'retro', 'classic', 'coming of age', 'period'],
+  'Isekai Escape': ['isekai', 'another world', 'reincarnation', 'portal fantasy'],
+  'Exploration & Wonder': ['adventure', 'exploration', 'open world', 'travel', 'nature', 'space'],
 };
 
 export function deriveMoods(genresAndTags: string[]): PresetMood[] {

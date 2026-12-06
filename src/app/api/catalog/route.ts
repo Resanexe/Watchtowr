@@ -1,4 +1,4 @@
-import { getCatalog, getCategoryFeed, getHomepageSectionPage, getTitleDetails, getTitleEpisodes, MEDIA_CATEGORIES, searchAllCatalogs, searchCatalog } from '@/lib/catalog-server';
+import { getCatalog, getCategoryFeed, getHomepageSectionPage, getTitleDetails, getTitleEpisodes, MEDIA_CATEGORIES, searchAllCatalogs, searchCatalog, searchCatalogAcrossCategories } from '@/lib/catalog-server';
 import { CatalogSection, FilterState, MediaCategory, PresetMood } from '@/types';
 import { ALL_PRESET_MOODS } from '@/lib/mock-data';
 
@@ -40,7 +40,7 @@ export async function GET(request: Request) {
   if (mode === 'section') {
     const acceptedSections: CatalogSection[] = [
       'picks', 'trending', 'top-rated', 'recently-added', 'hidden-gems', 'quick-picks',
-      'new-upcoming', 'because-you-like', 'fresh-discoveries', 'one-season-binge',
+      'upcoming', 'because-you-like', 'fresh-discoveries', 'one-season-binge',
       'animated-movies', 'animated-tv',
     ];
     const section = searchParams.get('section') as CatalogSection | null;
@@ -58,7 +58,8 @@ export async function GET(request: Request) {
   }
 
   const category = searchParams.get('category');
-  if (!category || !MEDIA_CATEGORIES.includes(category as MediaCategory)) {
+  const isUnifiedDiscover = mode === 'discover' && category === 'all';
+  if (!category || (!isUnifiedDiscover && !MEDIA_CATEGORIES.includes(category as MediaCategory))) {
     return Response.json({ error: 'Invalid media category' }, { status: 400 });
   }
 
@@ -72,7 +73,7 @@ export async function GET(request: Request) {
     const acceptedSorts: FilterState['sortBy'][] = ['recommended', 'rating', 'release', 'title', 'shortest_time'];
     const requestedSort = searchParams.get('sortBy') as FilterState['sortBy'] | null;
     const filters: FilterState = {
-      category: category as MediaCategory,
+      category: isUnifiedDiscover ? 'all' : category as MediaCategory,
       searchQuery: (searchParams.get('q') || '').slice(0, 120),
       genres: listParam(searchParams, 'genres'),
       excludedGenres: listParam(searchParams, 'excludedGenres'),
@@ -98,7 +99,9 @@ export async function GET(request: Request) {
       seriesStatus: (searchParams.get('seriesStatus') || '').slice(0, 40) || undefined,
       sortBy: requestedSort && acceptedSorts.includes(requestedSort) ? requestedSort : 'recommended',
     };
-    return Response.json(await searchCatalog(category as MediaCategory, filters, searchParams.get('cursor')));
+    return Response.json(isUnifiedDiscover
+      ? await searchCatalogAcrossCategories(filters, searchParams.get('cursor'))
+      : await searchCatalog(category as MediaCategory, filters, searchParams.get('cursor')));
   }
   if (mode === 'list') {
     const requestedPage = Number(searchParams.get('page') || 1);

@@ -1,16 +1,20 @@
 # Account authentication roadmap
 
-Authentication is intentionally deferred until the database work. The live app currently uses its existing local guest/demo profile and keeps profiles, MyList, reviews, and preferences in browser storage. There are no sign-in or sign-up links in the navigation.
+Watchtowr uses Supabase for email authentication and has a manual account-data merge from the existing browser-based guest experience.
 
 ## Resume here for the account/database milestone
 
-- Use the existing `@supabase/supabase-js` dependency and connect a Supabase project.
-- Configure `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in `.env.local` (never commit real environment values).
-- Add and allow the local and deployed `/auth/callback` URLs in Supabase Auth settings; configure email confirmation and password recovery emails.
-- Rebuild the email/password flows: signup, sign-in, confirmation callback, sign-out, and password reset. Keep guest browsing available.
-- Decide the account data model before enabling account UI. Migrate MyList, reviews, preferences, and profile metadata into user-scoped tables with row-level security; store profile pictures in Supabase Storage instead of browser-only data URLs.
-- Preserve local guest activity and provide an intentional import/merge path when a guest creates an account. Do not silently replace a guest's local data.
-- Use the supported Next.js/Supabase SSR integration for protected server routes and refreshed cookie sessions if server-side authorization is needed. Keep server credentials off the client.
-- Restore an account entry in the navbar only after the project configuration and account flows are ready to use.
+- Current checkpoint (2026-12-06): the new Watchtowr Supabase project is healthy in Southeast Asia (Singapore). The old empty Sydney project is being kept until the new setup is confirmed working.
+- The Project URL and publishable key have been added to the ignored `.env.local` file. `.env.example` lists only the variable names; never commit real environment values or use a secret/service-role key in browser code.
+- The initial SQL migration at `supabase/migrations/20261206000000_initial_user_data.sql` was applied successfully in the Supabase SQL Editor. It creates user data tables, RLS policies, an auth profile/preferences trigger, and the avatar bucket.
+- Email/password signup, sign-in, password reset, callback, cookie refresh, and sign-out UI are connected to Supabase. Before testing email links, allow `http://localhost:3000/**` in Supabase Auth Redirect URLs.
+- The Profile page offers an explicit “Merge browser data” action for importing existing local MyList, ratings/reviews, recommendation feedback, preferences, profile fields, and avatar data. New ratings/reviews sync immediately for signed-in users. Lists, preferences, feedback, and deletion propagation still rely on manual merge/future work.
+- Before using the merge button, apply any unapplied SQL migrations in timestamp order. The `20261206010000` migration allows multiple feedback signals and adds private review retrieval; `20261206020000` allows multiple written reviews per title and gives each a stable client ID for syncing.
+- The `20261206030000_public_title_reviews.sql` migration adds a public, title-scoped RPC that returns written reviews with display name and avatar, without exposing user IDs or email addresses. Apply this migration before testing community reviews; signed-in review posts and edits sync immediately, while guests remain local until account merge.
+- Profile photos upload to Supabase Storage during account merge or when a signed-in user posts/edits a written review.
+- The existing `@supabase/supabase-js` dependency and `@supabase/ssr` are used. The SSR helper is currently beta; review its release notes before future upgrades.
+- Configure production SMTP before public launch; Supabase's built-in email service is rate-limited and intended for testing.
+- Add automatic account sync and deletion propagation after the manual merge has been tried with real accounts. Keep the existing RLS policies and do not put server-only credentials in browser code.
+- Add the deployed domain to Supabase Auth URL configuration after hosting is chosen.
 
-The earlier UI pass covered email/password forms, email confirmation, recovery, and a profile sign-out control, but it was removed from the live app because account signup is not a priority yet. No Supabase project credentials were configured, and no account or database data was created.
+The email signup/sign-in flow has been exercised with the new project. The first two follow-up migrations were applied and their schema checks passed. Apply the public-review migration, then run an end-to-end check for MyList/review/rating/preferences/feedback/profile/avatar merge and verify public author attribution using a second account.

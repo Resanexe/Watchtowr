@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1020" viewBox="0 0 1600 1020" role="img" aria-labelledby="title description">
+  <title id="title">Watchtowr system architecture</title>
+  <desc id="description">The browser interface calls a server-side catalog route. Provider adapters retrieve and normalize catalog data from AniList, TMDB, and RAWG. The server uses a local sample catalog when a provider is unavailable. The browser recommendation engine applies hard filters and ranks returned titles using local preferences and interaction data.</desc>
+  <defs>
+    <marker id="arrow-cyan" markerWidth="12" markerHeight="12" refX="9" refY="6" orient="auto-start-reverse" markerUnits="strokeWidth"><path d="M1 1 L10 6 L1 11 Z" fill="#d1d5db"/></marker>
+    <marker id="arrow-violet" markerWidth="12" markerHeight="12" refX="9" refY="6" orient="auto-start-reverse" markerUnits="strokeWidth"><path d="M1 1 L10 6 L1 11 Z" fill="#d1d5db"/></marker>
+    <marker id="arrow-amber" markerWidth="12" markerHeight="12" refX="9" refY="6" orient="auto-start-reverse" markerUnits="strokeWidth"><path d="M1 1 L10 6 L1 11 Z" fill="#d1d5db"/></marker>
+    <marker id="arrow-green" markerWidth="12" markerHeight="12" refX="9" refY="6" orient="auto-start-reverse" markerUnits="strokeWidth"><path d="M1 1 L10 6 L1 11 Z" fill="#d1d5db"/></marker>
+    <marker id="arrow-rose" markerWidth="12" markerHeight="12" refX="9" refY="6" orient="auto-start-reverse" markerUnits="strokeWidth"><path d="M1 1 L10 6 L1 11 Z" fill="#d1d5db"/></marker>
+    <style>
+      .title { font: 700 30px Arial, sans-serif; letter-spacing: 1px; fill: #f8fafc; }
+      .layer { font: 700 18px Arial, sans-serif; letter-spacing: .8px; }
+      .card-title { font: 700 20px Arial, sans-serif; fill: #f8fafc; }
+      .card-copy { font: 400 15px Arial, sans-serif; fill: #e4e4e7; }
+      .small { font: 600 14px Arial, sans-serif; fill: #e4e4e7; }
+      .tiny { font: 400 13px Arial, sans-serif; fill: #c4c4cc; }
+      .flow { font: 600 13px Arial, sans-serif; }
+    </style>
+  </defs>
+
+  <rect width="1600" height="1020" fill="#020817"/>
+  <text x="800" y="52" text-anchor="middle" class="title">WATCHTOWR SYSTEM ARCHITECTURE</text>
+  <text x="800" y="80" text-anchor="middle" class="tiny">Catalog data flows through the server; local personalization stays in the browser</text>
+
+  <!-- Client / browser layer -->
+  <rect x="55" y="110" width="1490" height="250" rx="0" fill="#1b1b2e" stroke="#d946ef" stroke-width="2"/>
+  <text x="800" y="143" text-anchor="middle" class="layer" fill="#f0abfc">CLIENT SIDE · WEB BROWSER</text>
+
+  <rect x="90" y="170" width="410" height="150" rx="0" fill="#0c0d15" stroke="#f4f4f5" stroke-width="3"/>
+  <text x="295" y="211" text-anchor="middle" class="card-title">Watchtowr Interface</text>
+  <text x="295" y="249" text-anchor="middle" class="card-copy">Browse · Discover · Search · Title details</text>
+  <text x="295" y="276" text-anchor="middle" class="card-copy">Renders catalog items and filter controls</text>
+  <text x="295" y="301" text-anchor="middle" class="tiny">Next.js / React client</text>
+
+  <rect x="595" y="170" width="410" height="150" rx="0" fill="#0c0d15" stroke="#f4f4f5" stroke-width="3"/>
+  <text x="800" y="211" text-anchor="middle" class="card-title">Recommendation Engine</text>
+  <text x="800" y="249" text-anchor="middle" class="card-copy">Applies hard filters, then ranks matches</text>
+  <text x="800" y="276" text-anchor="middle" class="card-copy">Uses preferences and interaction signals</text>
+  <text x="800" y="301" text-anchor="middle" class="tiny">Runs in the browser</text>
+
+  <rect x="1100" y="170" width="410" height="150" rx="0" fill="#0c0d15" stroke="#f4f4f5" stroke-width="3"/>
+  <text x="1305" y="211" text-anchor="middle" class="card-title">Browser Local Storage</text>
+  <text x="1305" y="249" text-anchor="middle" class="card-copy">Preferences · MyList · ratings · reviews</text>
+  <text x="1305" y="276" text-anchor="middle" class="card-copy">Feedback and local profile data</text>
+  <text x="1305" y="301" text-anchor="middle" class="tiny">Stays on this browser</text>
+
+  <path d="M500 245 H585" fill="none" stroke="#d1d5db" stroke-width="3" marker-start="url(#arrow-violet)" marker-end="url(#arrow-violet)"/>
+  <text x="542" y="229" text-anchor="middle" class="flow" fill="#e4e4e7">titles / ranking</text>
+  <path d="M1100 245 H1015" fill="none" stroke="#d1d5db" stroke-width="3" marker-end="url(#arrow-violet)"/>
+  <text x="1057" y="229" text-anchor="middle" class="flow" fill="#e4e4e7">user signals</text>
+
+  <!-- Browser-to-server request/response -->
+  <path d="M265 360 V465" fill="none" stroke="#d1d5db" stroke-width="3" marker-end="url(#arrow-cyan)"/>
+  <text x="280" y="397" class="flow" fill="#e4e4e7">catalog request</text>
+  <path d="M315 465 V360" fill="none" stroke="#d1d5db" stroke-width="3" marker-end="url(#arrow-green)"/>
+  <text x="330" y="445" class="flow" fill="#e4e4e7">normalized items</text>
+
+  <!-- Server layer -->
+  <rect x="55" y="430" width="1490" height="335" rx="0" fill="#1b1b2e" stroke="#14b8a6" stroke-width="2"/>
+  <text x="800" y="464" text-anchor="middle" class="layer" fill="#5eead4">SERVER SIDE · CATALOG ROUTE AND PROVIDER ADAPTERS</text>
+
+  <rect x="90" y="490" width="410" height="130" rx="0" fill="#0c0d15" stroke="#f4f4f5" stroke-width="3"/>
+  <text x="295" y="531" text-anchor="middle" class="card-title">Catalog Route</text>
+  <text x="295" y="568" text-anchor="middle" class="card-copy">/api/catalog</text>
+  <text x="295" y="595" text-anchor="middle" class="tiny">Calls adapters and returns normalized data</text>
+
+  <rect x="90" y="655" width="410" height="75" rx="0" fill="#0c0d15" stroke="#f4f4f5" stroke-width="3" stroke-dasharray="7 5"/>
+  <text x="295" y="686" text-anchor="middle" class="card-title" font-size="17">Sample Catalog Fallback</text>
+  <text x="295" y="711" text-anchor="middle" class="tiny">Used when a provider is unavailable</text>
+  <path d="M295 655 V628" fill="none" stroke="#d1d5db" stroke-width="2.5" stroke-dasharray="7 5" marker-end="url(#arrow-amber)"/>
+  <text x="307" y="647" class="tiny" fill="#e4e4e7">fallback</text>
+
+  <rect x="560" y="490" width="940" height="205" rx="0" fill="#1b1b2e" stroke="#14b8a6" stroke-width="2"/>
+  <text x="1030" y="523" text-anchor="middle" class="small" fill="#99f6e4">Provider adapters · fetch and normalize to one catalog item shape</text>
+
+  <rect x="590" y="548" width="275" height="115" rx="0" fill="#0c0d15" stroke="#f4f4f5" stroke-width="3"/>
+  <text x="727" y="582" text-anchor="middle" class="card-title">AniList Adapter</text>
+  <text x="727" y="612" text-anchor="middle" class="card-copy">Anime and episode metadata</text>
+  <text x="727" y="640" text-anchor="middle" class="tiny">GraphQL → MediaItem</text>
+
+  <rect x="892" y="548" width="275" height="115" rx="0" fill="#0c0d15" stroke="#f4f4f5" stroke-width="3"/>
+  <text x="1029" y="582" text-anchor="middle" class="card-title">TMDB Adapter</text>
+  <text x="1029" y="612" text-anchor="middle" class="card-copy">Movie and TV metadata</text>
+  <text x="1029" y="640" text-anchor="middle" class="tiny">REST → MediaItem</text>
+
+  <rect x="1194" y="548" width="275" height="115" rx="0" fill="#0c0d15" stroke="#f4f4f5" stroke-width="3"/>
+  <text x="1331" y="582" text-anchor="middle" class="card-title">RAWG Adapter</text>
+  <text x="1331" y="612" text-anchor="middle" class="card-copy">Game and platform metadata</text>
+  <text x="1331" y="640" text-anchor="middle" class="tiny">REST → MediaItem</text>
+
+  <path d="M500 555 H580" fill="none" stroke="#d1d5db" stroke-width="3" marker-start="url(#arrow-rose)" marker-end="url(#arrow-rose)"/>
+  <text x="540" y="539" text-anchor="middle" class="flow" fill="#e4e4e7">request / data</text>
+
+  <!-- External data providers -->
+  <rect x="55" y="790" width="1490" height="190" rx="0" fill="#1b1b2e" stroke="#f59e0b" stroke-width="2"/>
+  <text x="800" y="824" text-anchor="middle" class="layer" fill="#fbbf24">EXTERNAL CATALOG PROVIDERS</text>
+
+  <path d="M727 695 V845" fill="none" stroke="#d1d5db" stroke-width="3" marker-start="url(#arrow-green)" marker-end="url(#arrow-green)"/>
+  <path d="M1029 695 V845" fill="none" stroke="#d1d5db" stroke-width="3" marker-start="url(#arrow-green)" marker-end="url(#arrow-green)"/>
+  <path d="M1331 695 V845" fill="none" stroke="#d1d5db" stroke-width="3" marker-start="url(#arrow-green)" marker-end="url(#arrow-green)"/>
+  <text x="900" y="782" text-anchor="middle" class="flow" fill="#e4e4e7">provider API requests / results</text>
+
+  <text x="1215" y="739" class="tiny" fill="#fbbf24">TMDB and RAWG keys stay on the server</text>
+
+  <rect x="590" y="850" width="275" height="95" rx="0" fill="#0c0d15" stroke="#f4f4f5" stroke-width="3"/>
+  <text x="727" y="888" text-anchor="middle" class="card-title">AniList</text>
+  <text x="727" y="918" text-anchor="middle" class="card-copy">Anime catalog</text>
+
+  <rect x="892" y="850" width="275" height="95" rx="0" fill="#0c0d15" stroke="#f4f4f5" stroke-width="3"/>
+  <text x="1029" y="888" text-anchor="middle" class="card-title">TMDB</text>
+  <text x="1029" y="918" text-anchor="middle" class="card-copy">Movies and TV shows</text>
+
+  <rect x="1194" y="850" width="275" height="95" rx="0" fill="#0c0d15" stroke="#f4f4f5" stroke-width="3"/>
+  <text x="1331" y="888" text-anchor="middle" class="card-title">RAWG</text>
+  <text x="1331" y="918" text-anchor="middle" class="card-copy">Video game catalog</text>
+</svg>
